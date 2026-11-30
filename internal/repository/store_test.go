@@ -38,7 +38,7 @@ func appliedGooseVersions(t *testing.T, pool *pgxpool.Pool) []int64 {
 	return versions
 }
 
-func TestNewStoreMigratesEmptyDatabaseToSchemaVersion(t *testing.T) {
+func TestNewStoreMigratesEmptyDatabaseToLatestVersion(t *testing.T) {
 	pool, databaseURL := testdb.NewEmptyWithURL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -48,12 +48,9 @@ func TestNewStoreMigratesEmptyDatabaseToSchemaVersion(t *testing.T) {
 		t.Fatalf("NewStore on an empty database: %v", err)
 	}
 	defer closeStore()
-	if err := CheckSchemaVersion(ctx, pool); err != nil {
-		t.Fatalf("CheckSchemaVersion after startup: %v", err)
-	}
 	versions := appliedGooseVersions(t, pool)
-	if len(versions) == 0 || versions[len(versions)-1] != SchemaVersion {
-		t.Fatalf("applied versions = %v, want latest %d", versions, SchemaVersion)
+	if len(versions) == 0 || versions[len(versions)-1] != latestMigration(t) {
+		t.Fatalf("applied versions = %v, want latest %d", versions, latestMigration(t))
 	}
 	if err := store.Ping(ctx); err != nil {
 		t.Fatal(err)
@@ -80,9 +77,6 @@ func TestNewStoreMigratesVersion7PreservingData(t *testing.T) {
 
 	// Records 001-007 in goose_db_version, as the goose CLI would have before 008 shipped.
 	recordGooseVersions(t, pool, 1, 7)
-	if err := CheckSchemaVersion(ctx, pool); err == nil || !strings.Contains(err.Error(), "older than required version") {
-		t.Fatalf("CheckSchemaVersion at version 7 = %v, want older-than-required error", err)
-	}
 	driver, err := NewPostgresStore(pool).EnsureDriver(ctx, "before-startup-migration", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -93,8 +87,8 @@ func TestNewStoreMigratesVersion7PreservingData(t *testing.T) {
 		t.Fatalf("NewStore on a version 7 database: %v", err)
 	}
 	defer closeStore()
-	if err := CheckSchemaVersion(ctx, pool); err != nil {
-		t.Fatalf("CheckSchemaVersion after startup: %v", err)
+	if versions := appliedGooseVersions(t, pool); len(versions) == 0 || versions[len(versions)-1] != latestMigration(t) {
+		t.Fatalf("applied versions = %v, want latest %d", versions, latestMigration(t))
 	}
 	var roadTest *time.Time
 	if err := pool.QueryRow(ctx, `select road_test_date from app_profile where driver_id = $1`, driver.ID).Scan(&roadTest); err != nil {
@@ -116,46 +110,53 @@ func TestInitTimeoutFitsHealthcheckStartPeriod(t *testing.T) {
 	}
 }
 
-// The init deadline must bound every step after the ping, including the
-// schema check that runs after migrations, even when the caller's context has
-// no deadline of its own.
-func TestNewPostgresStoreInitDeadlineBoundsEachStep(t *testing.T) {
+// The init deadline must bound the migration step even when the caller's
+// context has no deadline of its own.
+func TestNewPostgresStoreInitDeadlineBoundsMigration(t *testing.T) {
 	_, databaseURL := testdb.NewEmptyWithURL(t)
-	blockUntilDone := func(ctx context.Context, _ *pgxpool.Pool) error {
-		<-ctx.Done()
-		return ctx.Err()
+	steps := postgresInit{
+		timeout: 200 * time.Millisecond,
+		migrate: func(ctx context.Context, _ *pgxpool.Pool) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
 	}
-	noop := func(context.Context, *pgxpool.Pool) error { return nil }
-	for _, tc := range []struct {
-		name           string
-		migrate, check func(context.Context, *pgxpool.Pool) error
-		wantStep       string
-	}{
-		{"migration", blockUntilDone, noop, "apply migrations"},
-		{"schema check", noop, blockUntilDone, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			steps := postgresInit{timeout: 200 * time.Millisecond, migrate: tc.migrate, check: tc.check}
-			done := make(chan error, 1)
-			go func() {
-				_, closeStore, err := newPostgresStore(context.Background(), databaseURL, steps)
-				if err == nil {
-					closeStore()
-				}
-				done <- err
-			}()
-			select {
-			case err := <-done:
-				if !errors.Is(err, context.DeadlineExceeded) {
-					t.Fatalf("newPostgresStore error = %v, want deadline exceeded", err)
-				}
-				if tc.wantStep != "" && !strings.Contains(err.Error(), tc.wantStep) {
-					t.Fatalf("error %q does not name the %s step", err, tc.wantStep)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("startup step was not bounded by the init deadline")
-			}
-		})
+	done := make(chan error, 1)
+	go func() {
+		_, closeStore, err := newPostgresStore(context.Background(), databaseURL, steps)
+		if err == nil {
+			closeStore()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("newPostgresStore error = %v, want deadline exceeded", err)
+		}
+		if !strings.Contains(err.Error(), "apply migrations") {
+			t.Fatalf("error %q does not name the migration step", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("migration was not bounded by the init deadline")
+	}
+}
+
+// A failed migration must stop startup rather than serve an unmigrated schema.
+func TestNewPostgresStoreFailsWhenMigrationFails(t *testing.T) {
+	_, databaseURL := testdb.NewEmptyWithURL(t)
+	wantErr := errors.New("migration boom")
+	steps := postgresInit{
+		timeout: initTimeout,
+		migrate: func(context.Context, *pgxpool.Pool) error { return wantErr },
+	}
+	store, closeStore, err := newPostgresStore(context.Background(), databaseURL, steps)
+	if err == nil {
+		closeStore()
+		t.Fatalf("newPostgresStore returned store %v, want an error", store)
+	}
+	if !errors.Is(err, wantErr) || !strings.Contains(err.Error(), "apply migrations") {
+		t.Fatalf("newPostgresStore error = %v, want apply migrations error wrapping %v", err, wantErr)
 	}
 }
 

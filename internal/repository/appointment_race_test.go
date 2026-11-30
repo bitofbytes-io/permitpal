@@ -15,7 +15,7 @@ func TestOmittedRoadTestDateKeepsAppointmentSavedAfterRead(t *testing.T) {
 		"memory": func(t *testing.T) Store { return NewMemoryStore(time.Now()) },
 		"postgres": func(t *testing.T) Store {
 			p := testSchemaPool(t)
-			migrate(t, p, 1, SchemaVersion)
+			migrate(t, p, 1, allMigrations)
 			return NewPostgresStore(p)
 		},
 	}

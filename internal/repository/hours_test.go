@@ -18,7 +18,7 @@ func TestHourEntriesStorageParity(t *testing.T) {
 		"memory": func(t *testing.T) Store { return NewMemoryStore(time.Now()) },
 		"postgres": func(t *testing.T) Store {
 			p := testSchemaPool(t)
-			migrate(t, p, 1, SchemaVersion)
+			migrate(t, p, 1, allMigrations)
 			return NewPostgresStore(p)
 		},
 	}
@@ -170,7 +170,7 @@ func TestHourEntryMigrationPreservesLegacyAndReconcilesOldWriter(t *testing.T) {
 	if _, err = pool.Exec(ctx, `alter table app_profile drop constraint app_profile_night_hours_within_total; update app_profile set total_hours=3,night_hours=5; alter table app_profile add constraint app_profile_night_hours_within_total check (night_hours<=total_hours) not valid`); err != nil {
 		t.Fatal(err)
 	}
-	migrate(t, pool, 7, SchemaVersion)
+	migrate(t, pool, 7, allMigrations)
 	tracker, err := store.GetTracker(ctx, driver.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestHourEntryMigrationPreservesLegacyAndReconcilesOldWriter(t *testing.T) {
 
 func TestHourEntryMigrationRollbackKeepsCumulativeTotals(t *testing.T) {
 	pool := testSchemaPool(t)
-	migrate(t, pool, 1, SchemaVersion)
+	migrate(t, pool, 1, allMigrations)
 	ctx := context.Background()
 	store := NewPostgresStore(pool)
 	driver, err := store.EnsureDriver(ctx, "rollback-driver", time.Now())
@@ -256,7 +256,7 @@ func TestProfileHoursRejectUnsupportedPrecision(t *testing.T) {
 			var store Store = NewMemoryStore(time.Now())
 			if backend == "postgres" {
 				pool := testSchemaPool(t)
-				migrate(t, pool, 1, SchemaVersion)
+				migrate(t, pool, 1, allMigrations)
 				store = NewPostgresStore(pool)
 			}
 			ctx := context.Background()

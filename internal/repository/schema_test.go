@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,7 +17,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestSchemaVersionMatchesMigrations(t *testing.T) {
+// allMigrations is the last version for migrate, so tests that want the whole
+// schema need no edit when a migration is added.
+const allMigrations int64 = math.MaxInt64
+
+// latestMigration returns the highest version among the migration files.
+func latestMigration(t *testing.T) int64 {
+	t.Helper()
 	paths, err := filepath.Glob("../../migrations/*.sql")
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("find migrations: %v", err)
@@ -30,45 +37,7 @@ func TestSchemaVersionMatchesMigrations(t *testing.T) {
 		}
 		latest = max(latest, version)
 	}
-	if latest != SchemaVersion {
-		t.Fatalf("SchemaVersion = %d, latest migration = %d; update SchemaVersion", SchemaVersion, latest)
-	}
-}
-
-func TestCheckSchemaVersion(t *testing.T) {
-	pool := testSchemaPool(t)
-	ctx := context.Background()
-	exec := func(sql string) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, sql); err != nil {
-			t.Fatal(err)
-		}
-	}
-	expectErr := func(want bool) {
-		t.Helper()
-		err := CheckSchemaVersion(ctx, pool)
-		if (err != nil) != want {
-			t.Fatalf("CheckSchemaVersion error = %v, want error %v", err, want)
-		}
-		if err != nil && !strings.Contains(err.Error(), "older than required version") {
-			t.Fatalf("unclear error: %v", err)
-		}
-	}
-
-	expectErr(true) // no goose table
-	exec(`create table goose_db_version (id serial primary key, version_id bigint not null, is_applied boolean not null, tstamp timestamp default now())`)
-	exec(`insert into goose_db_version (version_id, is_applied) values (0, true)`)
-	expectErr(true)
-	for version := int64(1); version < SchemaVersion; version++ {
-		exec(fmt.Sprintf(`insert into goose_db_version (version_id, is_applied) values (%d, true)`, version))
-	}
-	expectErr(true)
-	exec(fmt.Sprintf(`insert into goose_db_version (version_id, is_applied) values (%d, true)`, SchemaVersion))
-	expectErr(false)
-	exec(fmt.Sprintf(`insert into goose_db_version (version_id, is_applied) values (%d, false)`, SchemaVersion))
-	expectErr(true) // rolled back
-	exec(fmt.Sprintf(`insert into goose_db_version (version_id, is_applied) values (%d, true)`, SchemaVersion+1))
-	expectErr(false) // a newer schema is left to the operator
+	return latest
 }
 
 func testSchemaPool(t *testing.T) *pgxpool.Pool {
