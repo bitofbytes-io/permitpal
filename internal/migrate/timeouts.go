@@ -37,10 +37,10 @@ func (t migrationTimeouts) sessionLockID() int64 {
 // The startup budget fits the Swarm healthcheck start period (30s, also the
 // Dockerfile's HEALTHCHECK --start-period). One shared 30s deadline, set in
 // repository.NewStore, covers connecting (at most 10s), Apply (at most
-// StartupTimeout, 20s: lock wait, migrations and the final version read) and the
-// post-migration schema check. A replica waiting on another replica's migration
-// gives up after 15s of lock wait, well inside the total, and exits non-zero so
-// Swarm rolls the update back instead of holding a replica that never serves.
+// StartupTimeout, 20s: lock wait, migrations and the final version read). A
+// replica waiting on another replica's migration gives up after 15s of lock
+// wait, well inside the total, and exits non-zero so Swarm rolls the update
+// back instead of holding a replica that never serves.
 // The unlock allowance is cleanup outside that deadline: it runs after the work
 // is done or abandoned, with its own 5s limit, so exit can come up to 5s after
 // the 30s. It takes milliseconds on success and only runs to its limit when the

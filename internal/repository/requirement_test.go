@@ -13,7 +13,7 @@ func TestRequirementMasteryTransitions(t *testing.T) {
 		"memory": func(t *testing.T) Store { return NewMemoryStore(time.Now()) },
 		"postgres": func(t *testing.T) Store {
 			pool := testSchemaPool(t)
-			migrate(t, pool, 1, SchemaVersion)
+			migrate(t, pool, 1, allMigrations)
 			return NewPostgresStore(pool)
 		},
 	}

@@ -32,8 +32,8 @@ type CloseFunc func()
 // the startup budget described in internal/migrate/timeouts.go.
 const connectTimeout = 10 * time.Second
 
-// initTimeout is the one deadline shared by connecting, migrating and the
-// schema check, matching the 30s healthcheck start period. Releasing the
+// initTimeout is the one deadline shared by connecting and migrating,
+// matching the 30s healthcheck start period. Releasing the
 // migration lock is bounded separately (see internal/migrate/timeouts.go).
 const initTimeout = connectTimeout + dbmigrate.StartupTimeout
 
@@ -42,16 +42,12 @@ const initTimeout = connectTimeout + dbmigrate.StartupTimeout
 type postgresInit struct {
 	timeout time.Duration
 	migrate func(ctx context.Context, pool *pgxpool.Pool) error
-	check   func(ctx context.Context, pool *pgxpool.Pool) error
 }
 
 var defaultPostgresInit = postgresInit{
 	timeout: initTimeout,
 	migrate: func(ctx context.Context, pool *pgxpool.Pool) error {
 		return dbmigrate.Apply(ctx, pool, slog.Default())
-	},
-	check: func(ctx context.Context, pool *pgxpool.Pool) error {
-		return CheckSchemaVersion(ctx, pool)
 	},
 }
 
@@ -71,7 +67,7 @@ func newPostgresStore(ctx context.Context, databaseURL string, steps postgresIni
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect postgres: %w", err)
 	}
-	// One deadline bounds ping, migration and the schema check, so no step can
+	// One deadline bounds ping and migration, so no step can
 	// hang startup past the healthcheck start period.
 	initCtx, cancel := context.WithTimeout(ctx, steps.timeout)
 	defer cancel()
@@ -87,11 +83,6 @@ func newPostgresStore(ctx context.Context, databaseURL string, steps postgresIni
 	if err := steps.migrate(initCtx, pool); err != nil {
 		pool.Close()
 		return nil, nil, fmt.Errorf("apply migrations: %w", err)
-	}
-	// Safety net: the database must now be at the version this binary needs.
-	if err := steps.check(initCtx, pool); err != nil {
-		pool.Close()
-		return nil, nil, err
 	}
 	return NewPostgresStore(pool), pool.Close, nil
 }
