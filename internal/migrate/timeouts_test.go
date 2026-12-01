@@ -197,6 +197,38 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 	}
 }
 
+func TestApplyBoundsStalledUnlock(t *testing.T) {
+	pool := testdb.NewEmpty(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	// Shadow the unlock function in this test's schema. Goose calls it with a
+	// detached context, so the startup deadline alone cannot stop this query.
+	if _, err := pool.Exec(ctx, `
+		CREATE FUNCTION pg_advisory_unlock(bigint) RETURNS boolean LANGUAGE sql AS $$
+			SELECT pg_catalog.pg_advisory_unlock($1) FROM pg_catalog.pg_sleep(12)
+		$$
+	`); err != nil {
+		t.Fatal(err)
+	}
+	cfg := pool.Config()
+	cfg.ConnConfig.RuntimeParams["search_path"] += ",pg_catalog"
+	stallingPool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stallingPool.Close()
+
+	fsys := fstest.MapFS{"001_probe.sql": {Data: []byte("-- +goose Up\nSELECT 1;\n")}}
+	start := time.Now()
+	err = applyIsolated(t, ctx, stallingPool, fsys)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "pg_advisory_unlock") {
+		t.Fatalf("apply error = %v, want unlock deadline exceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > 9*time.Second {
+		t.Fatalf("unlock exceeded test budget: %v", elapsed)
+	}
+}
+
 func TestApplyWaitsForAdvisoryLock(t *testing.T) {
 	pool := testdb.NewEmpty(t)
 	lockID := testLockID(t)
