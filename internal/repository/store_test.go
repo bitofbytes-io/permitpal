@@ -115,7 +115,8 @@ func TestInitTimeoutFitsHealthcheckStartPeriod(t *testing.T) {
 func TestNewPostgresStoreInitDeadlineBoundsMigration(t *testing.T) {
 	_, databaseURL := testdb.NewEmptyWithURL(t)
 	steps := postgresInit{
-		timeout: 200 * time.Millisecond,
+		// The real Postgres connection and ping share this budget with migration.
+		timeout: 2 * time.Second,
 		migrate: func(ctx context.Context, _ *pgxpool.Pool) error {
 			<-ctx.Done()
 			return ctx.Err()
