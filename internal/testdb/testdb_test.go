@@ -1,6 +1,7 @@
 package testdb
 
 import (
+	"net/url"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -11,6 +12,13 @@ func TestWithQueryParamReplacesValueAndKeepsTheRest(t *testing.T) {
 	got, err := WithQueryParam(conn, "application_name", "child_probe")
 	if err != nil {
 		t.Fatal(err)
+	}
+	u, err := url.Parse(got)
+	if err != nil {
+		t.Fatalf("rewritten URL does not parse as a URL: %v", err)
+	}
+	if vals := u.Query()["application_name"]; len(vals) != 1 {
+		t.Fatalf("application_name values = %q, want exactly one", vals)
 	}
 	cfg, err := pgconn.ParseConfig(got)
 	if err != nil {
