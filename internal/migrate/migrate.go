@@ -3,11 +3,13 @@ package migrate
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"path"
+	"time"
 
 	"github.com/drywaters/permitpal/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,19 +23,13 @@ import (
 // already applied by hand are never re-run. The session advisory lock it takes
 // serializes app replicas only, not the goose CLI.
 func Apply(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
-	return apply(ctx, pool, migrations.Files, logger)
+	return apply(ctx, pool, migrations.Files, logger, lock.DefaultLockID, startupLockRetries)
 }
 
-func apply(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Logger) error {
-	return applyWithTimeouts(ctx, pool, fsys, logger, startupTimeouts)
-}
-
-// applyWithTimeouts shares one startup deadline across all Goose work while
-// allowing regression tests to exercise expiry with short, isolated budgets.
-func applyWithTimeouts(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Logger, timeouts migrationTimeouts) (retErr error) {
+func apply(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logger *slog.Logger, lockID int64, lockRetries uint64) (retErr error) {
 	// One deadline includes connection acquisition, lock waiting, SQL, and the
 	// final version check. Cleanup has a separate, bounded allowance.
-	ctx, cancel := context.WithTimeout(ctx, timeouts.total)
+	ctx, cancel := context.WithTimeout(ctx, StartupTimeout)
 	defer cancel()
 	defer func() {
 		if err := ctx.Err(); err != nil {
@@ -42,20 +38,18 @@ func applyWithTimeouts(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logg
 		}
 	}()
 	locker, err := lock.NewPostgresSessionLocker(
-		lock.WithLockID(timeouts.sessionLockID()),
-		lock.WithLockTimeout(1, retryCount(timeouts.lock)),
-		lock.WithUnlockTimeout(1, retryCount(timeouts.unlock)),
+		lock.WithLockID(lockID),
+		lock.WithLockTimeout(1, lockRetries),
+		lock.WithUnlockTimeout(1, unlockRetries),
 	)
 	if err != nil {
 		return fmt.Errorf("migrate: create session locker: %w", err)
 	}
-	boundedLocker := deadlineLocker{locker: locker, timeouts: timeouts}
-
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() { _ = db.Close() }()
 
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys,
-		goose.WithSessionLocker(boundedLocker),
+		goose.WithSessionLocker(boundedUnlock{locker}),
 		goose.WithDisableGlobalRegistry(true),
 	)
 	if err != nil {
@@ -91,4 +85,14 @@ func applyWithTimeouts(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, logg
 		logger.Info("database migrations applied", "count", len(results), "version", version)
 	}
 	return nil
+}
+
+type boundedUnlock struct{ lock.SessionLocker }
+
+func (l boundedUnlock) SessionUnlock(ctx context.Context, conn *sql.Conn) error {
+	// Goose detaches cleanup from the startup deadline. Its retry limit bounds
+	// the pauses between attempts, so set a deadline for the unlock query too.
+	ctx, cancel := context.WithTimeout(ctx, unlockRetries*time.Second)
+	defer cancel()
+	return l.SessionLocker.SessionUnlock(ctx, conn)
 }

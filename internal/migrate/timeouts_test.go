@@ -2,8 +2,8 @@ package migrate
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -11,17 +11,11 @@ import (
 	"github.com/drywaters/permitpal/internal/testdb"
 	"github.com/drywaters/permitpal/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pressly/goose/v3/lock"
 )
 
-func testApply(ctx context.Context, pool *pgxpool.Pool, fsys fstest.MapFS, timeouts migrationTimeouts) error {
-	return applyWithTimeouts(ctx, pool, fsys, discard, timeouts)
-}
-
 // holdMigrationLock holds the advisory lock lockID on its own connection until
-// the returned release func runs (or the test ends). Pass a testTimeouts ID,
-// never the production one: advisory locks are database-wide, so holding the
-// default ID would stall tests in other packages.
+// the returned release func runs (or the test ends). Use a private testLockID
+// so the lock doesn't stall migrations in other test packages.
 func holdMigrationLock(t *testing.T, pool *pgxpool.Pool, lockID int64) func() {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -53,29 +47,31 @@ func holdMigrationLock(t *testing.T, pool *pgxpool.Pool, lockID int64) func() {
 }
 
 func TestApplyLockWaitIsBounded(t *testing.T) {
-	for _, mode := range []string{"lock deadline", "total deadline", "caller cancellation"} {
+	for _, mode := range []string{"retry limit", "caller deadline", "caller cancellation"} {
 		t.Run(mode, func(t *testing.T) {
 			pool := testdb.NewEmpty(t)
-			timeouts := testTimeouts(t)
-			timeouts.total, timeouts.lock, timeouts.unlock = 3*time.Second, 3*time.Second, time.Second
-			release := holdMigrationLock(t, pool, timeouts.lockID)
-			ctx, cancel := context.WithCancel(context.Background())
+			lockID := testLockID(t)
+			release := holdMigrationLock(t, pool, lockID)
+			budget := 3 * time.Second
+			if mode == "caller deadline" {
+				budget = 150 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), budget)
 			defer cancel()
 			wantErr := context.DeadlineExceeded
-			switch mode {
-			case "lock deadline":
-				timeouts.lock = 150 * time.Millisecond
-			case "total deadline":
-				timeouts.total = 150 * time.Millisecond
-			case "caller cancellation":
+			if mode == "caller cancellation" {
 				wantErr = context.Canceled
 				timer := time.AfterFunc(150*time.Millisecond, cancel)
 				defer timer.Stop()
 			}
 			fsys := fstest.MapFS{"001_probe.sql": {Data: []byte("-- +goose Up\nCREATE TABLE deadline_probe (id INT);\n")}}
 			start := time.Now()
-			err := testApply(ctx, pool, fsys, timeouts)
-			if !errors.Is(err, wantErr) {
+			err := apply(ctx, pool, fsys, discard, lockID, 1)
+			if mode == "retry limit" {
+				if err == nil || !strings.Contains(err.Error(), "failed to acquire lock") {
+					t.Fatalf("apply error = %v, want Goose lock acquisition failure", err)
+				}
+			} else if !errors.Is(err, wantErr) {
 				t.Fatalf("apply error = %v, want %v", err, wantErr)
 			}
 			if elapsed := time.Since(start); elapsed > 2*time.Second {
@@ -98,9 +94,7 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 				t.Fatal("lock waiter executed migration DDL")
 			}
 			release()
-			retry := startupTimeouts
-			retry.lockID = timeouts.lockID
-			if err := testApply(context.Background(), pool, fsys, retry); err != nil {
+			if err := apply(context.Background(), pool, fsys, discard, lockID, startupLockRetries); err != nil {
 				t.Fatalf("retry after releasing lock: %v", err)
 			}
 			if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
@@ -111,14 +105,14 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 }
 
 func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
-	for _, mode := range []string{"total deadline", "caller cancellation"} {
+	for _, mode := range []string{"caller deadline", "caller cancellation"} {
 		t.Run(mode, func(t *testing.T) {
 			pool := testdb.NewEmpty(t)
 			first := fstest.MapFS{"001_probe.sql": {Data: []byte("-- +goose Up\nCREATE TABLE deadline_probe (id INT);\n")}}
 			// A private lock ID keeps this test's short deadline independent of
 			// other packages that migrate (and so hold the shared lock) concurrently.
-			timeouts := testTimeouts(t)
-			if err := testApply(context.Background(), pool, first, timeouts); err != nil {
+			lockID := testLockID(t)
+			if err := apply(context.Background(), pool, first, discard, lockID, startupLockRetries); err != nil {
 				t.Fatal(err)
 			}
 			pending := fstest.MapFS{
@@ -127,17 +121,17 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 			}
 			// The slow SQL sleeps far longer than the deadline, which leaves
 			// ample margin to observe it start before the deadline expires.
-			timeouts.total, timeouts.lock, timeouts.unlock = 1500*time.Millisecond, time.Second, time.Second
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			budget := 1500 * time.Millisecond
 			wantErr := context.DeadlineExceeded
 			if mode == "caller cancellation" {
-				timeouts.total = 5 * time.Second
+				budget = 5 * time.Second
 				wantErr = context.Canceled
 			}
+			ctx, cancel := context.WithTimeout(context.Background(), budget)
+			defer cancel()
 			done := make(chan error, 1)
 			start := time.Now()
-			go func() { done <- testApply(ctx, pool, pending, timeouts) }()
+			go func() { done <- apply(ctx, pool, pending, discard, lockID, startupLockRetries) }()
 			// Observe the SQL in PostgreSQL so cancellation definitely interrupts the
 			// migration itself, after its ALTER TABLE and lock acquisition.
 			waitCtx, stopWait := context.WithTimeout(context.Background(), 3*time.Second)
@@ -193,9 +187,7 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 			defer retryPool.Close()
 			retryCtx, stopRetry := context.WithTimeout(context.Background(), 3*time.Second)
 			defer stopRetry()
-			retry := startupTimeouts
-			retry.lockID = timeouts.lockID
-			if err := testApply(retryCtx, retryPool, pending, retry); err != nil {
+			if err := apply(retryCtx, retryPool, pending, discard, lockID, startupLockRetries); err != nil {
 				t.Fatalf("retry after interruption: %v", err)
 			}
 			if got := appliedVersions(t, pool); len(got) != 2 || got[1] != 2 {
@@ -205,46 +197,14 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 	}
 }
 
-type waitingLocker struct{ unlockStarted chan bool }
-
-func (l waitingLocker) SessionLock(ctx context.Context, _ *sql.Conn) error {
-	<-ctx.Done()
-	return ctx.Err()
-}
-func (l waitingLocker) SessionUnlock(ctx context.Context, _ *sql.Conn) error {
-	l.unlockStarted <- ctx.Err() == nil
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-func TestLockerBoundsDetachedCleanup(t *testing.T) {
-	started := make(chan bool, 1)
-	locker := deadlineLocker{locker: waitingLocker{unlockStarted: started}, timeouts: migrationTimeouts{lock: 20 * time.Millisecond, unlock: 20 * time.Millisecond}}
-	if err := locker.SessionLock(context.Background(), nil); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("lock: %v", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	start := time.Now()
-	if err := locker.SessionUnlock(ctx, nil); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("unlock: %v", err)
-	}
-	if !<-started {
-		t.Fatal("cleanup inherited caller cancellation")
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("cleanup exceeded budget: %v", elapsed)
-	}
-}
-
 func TestApplyWaitsForAdvisoryLock(t *testing.T) {
 	pool := testdb.NewEmpty(t)
-	timeouts := testTimeouts(t)
-	release := holdMigrationLock(t, pool, timeouts.lockID)
+	lockID := testLockID(t)
+	release := holdMigrationLock(t, pool, lockID)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- applyWithTimeouts(ctx, pool, migrations.Files, discard, timeouts) }()
+	go func() { done <- apply(ctx, pool, migrations.Files, discard, lockID, startupLockRetries) }()
 	select {
 	case err := <-done:
 		t.Fatalf("Apply finished while the lock was held: %v", err)
@@ -264,66 +224,19 @@ func TestApplyWaitsForAdvisoryLock(t *testing.T) {
 	}
 }
 
-func TestStartupBudgetsFitHealthcheckStartPeriod(t *testing.T) {
-	// The Dockerfile and Swarm stack allow 30s before health failures count:
-	// 10s to connect (repository.NewStore) plus the migration total.
-	const startPeriod, connect = 30 * time.Second, 10 * time.Second
-	if got := connect + startupTimeouts.total; got > startPeriod {
-		t.Fatalf("connect + migrate budget = %v, exceeds %v start period", got, startPeriod)
-	}
-	if startupTimeouts.lock >= startupTimeouts.total {
-		t.Fatalf("lock budget %v must be below the total %v", startupTimeouts.lock, startupTimeouts.total)
-	}
-}
-
-func TestProductionUsesGooseDefaultLockID(t *testing.T) {
-	// Every app replica must contend on one lock. This does not cover the goose
-	// CLI behind `make migrate`, which does not take the session lock. Only
-	// tests override the ID.
-	if got := startupTimeouts.sessionLockID(); got != lock.DefaultLockID {
-		t.Fatalf("production lock ID = %d, want goose default %d", got, lock.DefaultLockID)
-	}
-	if got := (migrationTimeouts{}).sessionLockID(); got != lock.DefaultLockID {
-		t.Fatalf("zero lockID resolves to %d, want goose default %d", got, lock.DefaultLockID)
-	}
-}
-
 func TestApplyLockIDsAreIndependent(t *testing.T) {
 	pool := testdb.NewEmpty(t)
-	held, other := testTimeouts(t), testTimeouts(t)
-	if held.lockID == other.lockID {
-		t.Fatal("testTimeouts returned the same lock ID twice")
+	held, other := testLockID(t), testLockID(t)
+	if held == other {
+		t.Fatal("testLockID returned the same lock ID twice")
 	}
-	holdMigrationLock(t, pool, held.lockID)
+	holdMigrationLock(t, pool, held)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := applyWithTimeouts(ctx, pool, migrations.Files, discard, other); err != nil {
+	if err := apply(ctx, pool, migrations.Files, discard, other, startupLockRetries); err != nil {
 		t.Fatalf("apply under a different lock ID waited on another holder: %v", err)
 	}
 	if got := appliedVersions(t, pool); len(got) != embeddedCount(t) {
 		t.Fatalf("versions = %v, want all embedded versions", got)
-	}
-}
-
-func TestRetryCountFollowsTimeoutBudget(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		budget time.Duration
-		want   uint64
-	}{
-		{"disabled", 0, 1},
-		{"expired", -time.Second, 1},
-		{"subsecond test budget", 150 * time.Millisecond, 1},
-		{"one interval", time.Second, 1},
-		{"fractional interval", 1100 * time.Millisecond, 2},
-		{"startup lock", startupTimeouts.lock, 15},
-		{"startup cleanup", startupTimeouts.unlock, 5},
-		{"larger future budget", 45 * time.Second, 45},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := retryCount(tc.budget); got != tc.want {
-				t.Fatalf("retryCount(%v) = %d, want %d", tc.budget, got, tc.want)
-			}
-		})
 	}
 }

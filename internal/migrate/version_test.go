@@ -19,14 +19,13 @@ func (write migrationLogWriter) Write(p []byte) (int, error) { return write(p) }
 
 func TestApplyDoesNotReacquireLockForVersionLog(t *testing.T) {
 	pool := testdb.NewEmpty(t)
-	timeouts := testTimeouts(t)
-	timeouts.total, timeouts.lock, timeouts.unlock = 3*time.Second, 2*time.Second, time.Second
+	lockID := testLockID(t)
 	var release func()
 	logger := slog.New(slog.NewTextHandler(migrationLogWriter(func(p []byte) (int, error) {
 		if release == nil && strings.Contains(string(p), "migration applied") {
 			// Simulate another replica acquiring the lock after our migration ends.
 			// If the version read reacquires it, Apply will exhaust the short budget.
-			release = holdMigrationLock(t, pool, timeouts.lockID)
+			release = holdMigrationLock(t, pool, lockID)
 		}
 		return len(p), nil
 	}), nil))
@@ -37,7 +36,7 @@ func TestApplyDoesNotReacquireLockForVersionLog(t *testing.T) {
 	// the lock wait.
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if err := applyWithTimeouts(ctx, pool, fsys, logger, timeouts); err != nil {
+	if err := apply(ctx, pool, fsys, logger, lockID, 1); err != nil {
 		t.Fatalf("version read waited for a second lock acquisition: %v", err)
 	}
 	if release == nil {
@@ -46,7 +45,7 @@ func TestApplyDoesNotReacquireLockForVersionLog(t *testing.T) {
 	defer release()
 	// An up-to-date replica only needs an unlocked version read, even while
 	// another replica holds the lock for its own pending work.
-	if err := applyWithTimeouts(ctx, pool, fsys, logger, timeouts); err != nil {
+	if err := apply(ctx, pool, fsys, logger, lockID, 1); err != nil {
 		t.Fatalf("no-op startup waited for the migration lock: %v", err)
 	}
 	if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {

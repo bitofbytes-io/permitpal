@@ -20,12 +20,9 @@ import (
 
 var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// testTimeouts returns the production budgets with an advisory lock ID unique
-// to this call. Advisory locks are database-wide, not per schema, so tests in
-// other packages (and process-level startup tests) running in parallel would
-// otherwise hold or wait on the production lock ID and skew any test with a
-// short deadline. Production itself always uses Goose's default ID.
-func testTimeouts(t *testing.T) migrationTimeouts {
+// testLockID keeps tests on separate schemas from contending on the same
+// database-wide advisory lock.
+func testLockID(t *testing.T) int64 {
 	t.Helper()
 	var random [8]byte
 	if _, err := rand.Read(random[:]); err != nil {
@@ -35,15 +32,13 @@ func testTimeouts(t *testing.T) migrationTimeouts {
 	if id == 0 || id == lock.DefaultLockID {
 		id = 1
 	}
-	timeouts := startupTimeouts
-	timeouts.lockID = id
-	return timeouts
+	return id
 }
 
 // applyIsolated applies fsys under the production budgets and a private lock ID.
 func applyIsolated(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) error {
 	t.Helper()
-	return applyWithTimeouts(ctx, pool, fsys, discard, testTimeouts(t))
+	return apply(ctx, pool, fsys, discard, testLockID(t), startupLockRetries)
 }
 
 // migrationFS copies the embedded migrations, keeping files accepted by keep,
@@ -195,7 +190,7 @@ func TestApplyConcurrentStartups(t *testing.T) {
 	ctx := context.Background()
 
 	const replicas = 3
-	opts := testTimeouts(t)
+	lockID := testLockID(t)
 	errs := make([]error, replicas)
 	var wg sync.WaitGroup
 	for i := range replicas {
@@ -207,7 +202,7 @@ func TestApplyConcurrentStartups(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = applyWithTimeouts(ctx, replica, migrations.Files, discard, opts)
+			errs[i] = apply(ctx, replica, migrations.Files, discard, lockID, startupLockRetries)
 		}()
 	}
 	wg.Wait()
