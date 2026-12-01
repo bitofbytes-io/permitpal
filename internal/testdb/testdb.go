@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -25,6 +26,8 @@ func NewEmpty(t *testing.T) *pgxpool.Pool {
 
 // NewEmptyWithURL is NewEmpty that also returns a database URL selecting the
 // same schema, for code (or a child process) that opens its own connections.
+// That needs PERMITPAL_TEST_DATABASE_URL to be a postgres:// or postgresql://
+// URL, as in CI and the README.
 func NewEmptyWithURL(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
 	databaseURL := os.Getenv("PERMITPAL_TEST_DATABASE_URL")
@@ -61,9 +64,26 @@ func NewEmptyWithURL(t *testing.T) (*pgxpool.Pool, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	schemaURL, err := SetConnParam(databaseURL, "search_path", cfg.ConnConfig.RuntimeParams["search_path"])
+	schemaURL, err := WithQueryParam(databaseURL, "search_path", cfg.ConnConfig.RuntimeParams["search_path"])
 	if err != nil {
 		t.Fatal(err)
 	}
 	return pool, schemaURL
+}
+
+// WithQueryParam returns the postgres:// or postgresql:// URL rawURL with the
+// query parameter key set to value, replacing any existing value so pgx sees
+// it once.
+func WithQueryParam(rawURL, key, value string) (string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", fmt.Errorf("parse database URL: %w", err)
+	}
+	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return "", fmt.Errorf("database URL must use the postgres:// or postgresql:// scheme")
+	}
+	query := u.Query()
+	query.Set(key, value)
+	u.RawQuery = query.Encode()
+	return u.String(), nil
 }

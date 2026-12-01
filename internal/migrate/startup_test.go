@@ -67,7 +67,7 @@ func buildPermitpal(t *testing.T) string {
 // would override the PGAPPNAME environment variable.
 func childDatabaseURL(t *testing.T, databaseURL, appName string) string {
 	t.Helper()
-	childURL, err := testdb.SetConnParam(databaseURL, "application_name", appName)
+	childURL, err := testdb.WithQueryParam(databaseURL, "application_name", appName)
 	if err != nil {
 		t.Fatal(err)
 	}
