@@ -52,7 +52,12 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 			pool := testdb.NewEmpty(t)
 			lockID := testLockID(t)
 			release := holdMigrationLock(t, pool, lockID)
-			budget := 3 * time.Second
+			maxElapsed := 2 * time.Second
+			if mode == "retry limit" {
+				// Allow for Goose's one-second retry pause plus setup and scheduling.
+				maxElapsed = 5 * time.Second
+			}
+			budget := maxElapsed + time.Second
 			if mode == "caller deadline" {
 				budget = 150 * time.Millisecond
 			}
@@ -74,8 +79,8 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 			} else if !errors.Is(err, wantErr) {
 				t.Fatalf("apply error = %v, want %v", err, wantErr)
 			}
-			if elapsed := time.Since(start); elapsed > 2*time.Second {
-				t.Fatalf("lock wait exceeded test budget: %v", elapsed)
+			if elapsed := time.Since(start); elapsed > maxElapsed {
+				t.Fatalf("lock wait took %v, want at most %v", elapsed, maxElapsed)
 			}
 			var versionTable *string
 			if err := pool.QueryRow(context.Background(), "SELECT to_regclass('goose_db_version')::text").Scan(&versionTable); err != nil {
