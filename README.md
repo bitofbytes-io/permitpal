@@ -184,16 +184,16 @@ make build
 
 `make check-js` runs `node --check` over `static/*.js`, so a syntax error in the dashboard script fails CI; it needs only Node, which is preinstalled on the CI runner. The dashboard's behaviour lives in `static/dashboard.js` (loaded with `defer` after htmx), not in templ; keep server-provided values in `data-` attributes rather than interpolating them into the script.
 
-CI also runs the dashboard feedback browser test in Chromium against both memory and Postgres stores, and a colour scheme test that emulates light and dark and checks the rendered colours of key components. To run the same tests locally with Node 24, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database, then run from the repository root:
+CI also runs the dashboard feedback browser test in Chromium against both memory and Postgres stores. To run the same test locally with Node 24, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database, then run from the repository root:
 
 ```bash
 npm ci --prefix test-support/browser
 test-support/browser/node_modules/.bin/playwright install --with-deps chromium
 export PERMITPAL_PLAYWRIGHT_MODULE="$PWD/test-support/browser/node_modules/playwright"
 : "${PERMITPAL_TEST_DATABASE_URL:?Set a disposable Postgres test database}"
-go test -race -count=1 -v ./internal/server -run '^(TestDashboardSaveFeedbackInBrowser|TestColourSchemeInBrowser)$'
+go test -race -count=1 -v ./internal/server -run '^TestDashboardSaveFeedbackInBrowser$'
 ```
 
-The tests use their own `aiden`/`test-password` fixture and temporary database schema; it needs no production credentials. Leave `PERMITPAL_PLAYWRIGHT_MODULE` unset for ordinary Go test runs to avoid running Chromium twice.
+The test uses its own `aiden`/`test-password` fixture and temporary database schema; it needs no production credentials. Leave `PERMITPAL_PLAYWRIGHT_MODULE` unset for ordinary Go test runs to avoid running Chromium twice.
 
 Database tests use isolated temporary schemas and verify migration 003 up/down/up. Use only a disposable database for the test URL. For two-account browser checks, set `PERMITPAL_USERS_FILE` and `SESSION_SECRET` in `local.mk`, then run `make dev`. Sign in as each driver, save hours and a rating, and confirm that the other driver's tracker is unchanged.
