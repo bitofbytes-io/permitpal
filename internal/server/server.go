@@ -59,7 +59,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(chimw.Recoverer)
 	r.Use(chimw.Timeout(requestTimeout))
 	r.Use(middleware.SecurityHeaders)
-	r.Use(middleware.RequireSameOrigin)
+	r.Use(http.NewCrossOriginProtection().Handler)
 	r.Use(middleware.LimitBodyBytes(16 * 1024))
 
 	// /health means the process is up; /ready also requires the database.
