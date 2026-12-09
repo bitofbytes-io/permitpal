@@ -224,8 +224,8 @@ func TestRouterAllowsSameOriginPosts(t *testing.T) {
 				t.Fatal(err)
 			}
 			closeBody(t, res)
-			if res.StatusCode >= 400 {
-				t.Fatalf("status=%d, want the login to be accepted", res.StatusCode)
+			if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/" {
+				t.Fatalf("status=%d location=%q, want 303 to /", res.StatusCode, res.Header.Get("Location"))
 			}
 		})
 	}
