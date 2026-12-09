@@ -166,9 +166,13 @@ func TestRouterRejectsCrossOriginPosts(t *testing.T) {
 		"/requirements/use-of-lane": {"rating": {"bad"}, "notes": {"cross-site"}},
 	}
 	for name, setOrigin := range map[string]func(*http.Request){
-		"foreign origin":       func(r *http.Request) { r.Header.Set("Origin", "https://attacker.example") },
-		"foreign referer":      func(r *http.Request) { r.Header.Set("Referer", "https://attacker.example/form") },
-		"no origin or referer": func(*http.Request) {},
+		"foreign origin":   func(r *http.Request) { r.Header.Set("Origin", "https://attacker.example") },
+		"cross-site fetch": func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
+		"same-site fetch":  func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-site") },
+		"origin and sec-fetch": func(r *http.Request) {
+			r.Header.Set("Origin", "https://attacker.example")
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+		},
 	} {
 		for path, form := range forms {
 			t.Run(name+path, func(t *testing.T) {
@@ -182,7 +186,7 @@ func TestRouterRejectsCrossOriginPosts(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if body := readBody(t, res); res.StatusCode != http.StatusForbidden || !strings.Contains(body, "Invalid cross-site request") {
+				if body := readBody(t, res); res.StatusCode != http.StatusForbidden || !strings.Contains(body, "cross-origin request detected") {
 					t.Fatalf("status=%d body=%q, want 403", res.StatusCode, body)
 				}
 			})
@@ -193,6 +197,37 @@ func TestRouterRejectsCrossOriginPosts(t *testing.T) {
 	body := readBody(t, doGet(t, client, ts.URL+"/"))
 	if !strings.Contains(body, "Welcome back, Caleb!") || !strings.Contains(body, "56.0 total hours") || strings.Contains(body, "cross-site") {
 		t.Fatalf("a cross-origin post changed state: %s", body)
+	}
+}
+
+func TestRouterAllowsSameOriginPosts(t *testing.T) {
+	ts := newTestServer(t)
+	defer ts.Close()
+	for name, setHeaders := range map[string]func(*http.Request){
+		"same-origin fetch":  func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-origin") },
+		"user-initiated":     func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "none") },
+		"matching origin":    func(r *http.Request) { r.Header.Set("Origin", ts.URL) },
+		"non-browser client": func(*http.Request) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			form := url.Values{"username": {"caleb"}, "password": {"test-password"}}
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL+"/login", strings.NewReader(form.Encode()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			setHeaders(req)
+			client := ts.Client()
+			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			closeBody(t, res)
+			if res.StatusCode >= 400 {
+				t.Fatalf("status=%d, want the login to be accepted", res.StatusCode)
+			}
+		})
 	}
 }
 
