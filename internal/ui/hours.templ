@@ -6,11 +6,7 @@ import (
 	"github.com/drywaters/permitpal/internal/model"
 )
 
-templ ProgressPanel(dashboard model.Dashboard) {
-	@ProgressPanelWithMessage(dashboard, "")
-}
-
-templ ProgressPanelWithMessage(dashboard model.Dashboard, savedMessage string) {
+templ ProgressPanel(dashboard model.Dashboard, savedMessage string) {
 	<section id="progress-panel" class="progress-panel" aria-label="Current progress">
 		@MilestoneBanner(dashboard.Celebrations)
 		@LastDriveNudge(dashboard.LastDrive)
@@ -145,7 +141,7 @@ templ ReadyEstimateSign(dashboard model.Dashboard, outOfBand bool) {
 // card (credited hours changed), and the countdown, which follows the permit
 // issue date.
 templ ProfileUpdate(dashboard model.Dashboard) {
-	@ProgressPanelWithMessage(dashboard, "Progress saved")
+	@ProgressPanel(dashboard, "Progress saved")
 	@RoadTestReadinessCard(dashboard, true)
 	@WhatsLeft(dashboard, true)
 }

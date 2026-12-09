@@ -18,7 +18,7 @@ func TestProgressPanelShowsMilestoneBadgesWithDates(t *testing.T) {
 		{Key: "total-45", Label: "45 total hours"},
 	}
 	var buf bytes.Buffer
-	if err := ProgressPanel(model.Dashboard{Milestones: milestones}).Render(context.Background(), &buf); err != nil {
+	if err := ProgressPanel(model.Dashboard{Milestones: milestones}, "").Render(context.Background(), &buf); err != nil {
 		t.Fatal(err)
 	}
 	body := buf.String()
