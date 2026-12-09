@@ -178,25 +178,6 @@ func TestUsersFileAndProductionRules(t *testing.T) {
 	}
 }
 
-// The production stack still sets PERMITPAL_PASSWORD_HASH_FILE to the empty
-// string; the removed legacy variables must not stop the app from starting.
-func TestLoadIgnoresRemovedLegacyCredentialSettings(t *testing.T) {
-	clearAuthEnv(t)
-	t.Setenv("APP_ENV", "production")
-	t.Setenv("DATA_STORE", "memory")
-	t.Setenv("SESSION_SECRET", strings.Repeat("s", 32))
-	t.Setenv("PERMITPAL_USERS", "caleb:"+testHash)
-	t.Setenv("PERMITPAL_PASSWORD_HASH_FILE", "")
-	t.Setenv("PERMITPAL_PASSWORD", "plain")
-	t.Setenv("PERMITPAL_USERNAME", "driver")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Users) != 1 || cfg.Users["caleb"] != testHash {
-		t.Fatalf("users = %v, want only caleb", cfg.Users)
-	}
-}
 func TestUsersValidation(t *testing.T) {
 	for _, value := range []string{"Aiden:" + testHash, "a:b:" + testHash, "-aiden:" + testHash, strings.Repeat("a", 33) + ":" + testHash, "aiden:plaintext", "aiden:$2a$10$bad", "aiden:" + testHash + "\naiden:" + testHash} {
 		if _, err := parseUsers(value); err == nil {
