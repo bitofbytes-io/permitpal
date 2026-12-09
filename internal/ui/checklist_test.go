@@ -13,7 +13,7 @@ import (
 func renderRow(t *testing.T, req model.Requirement) string {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := RequirementRow(req).Render(context.Background(), &buf); err != nil {
+	if err := RequirementRow(req, "").Render(context.Background(), &buf); err != nil {
 		t.Fatal(err)
 	}
 	return buf.String()

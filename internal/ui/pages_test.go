@@ -23,7 +23,7 @@ func TestProgressPanelNamesReadyConstraint(t *testing.T) {
 	}
 	for _, tt := range tests {
 		var buf bytes.Buffer
-		if err := ProgressPanel(model.Dashboard{ReadyEstimate: tt.estimate}).Render(context.Background(), &buf); err != nil {
+		if err := ProgressPanel(model.Dashboard{ReadyEstimate: tt.estimate}, "").Render(context.Background(), &buf); err != nil {
 			t.Fatal(err)
 		}
 		for _, want := range tt.want {
@@ -34,7 +34,7 @@ func TestProgressPanelNamesReadyConstraint(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := ProgressPanel(model.Dashboard{ReadyEstimate: model.ReadyEstimate{Hint: "Add hours to estimate"}}).Render(context.Background(), &buf); err != nil {
+	if err := ProgressPanel(model.Dashboard{ReadyEstimate: model.ReadyEstimate{Hint: "Add hours to estimate"}}, "").Render(context.Background(), &buf); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(buf.String(), "estimate-note") {
@@ -45,7 +45,7 @@ func TestProgressPanelNamesReadyConstraint(t *testing.T) {
 	if err := ProgressPanel(model.Dashboard{
 		ReadyEstimate: model.ReadyEstimate{Hint: "Ready when every skill is rated Good"},
 		Readiness:     model.RoadTestReadiness{Ready: true},
-	}).Render(context.Background(), &ready); err != nil {
+	}, "").Render(context.Background(), &ready); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(ready.String(), "Hours and skills are met") || strings.Contains(ready.String(), "Ready when every skill is rated Good") {
@@ -102,7 +102,7 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 
 	var panel bytes.Buffer
 	dashboard := model.Dashboard{HourCredit: model.HourCredit{TotalHours: chart.TotalHours, NightHours: chart.NightHours}, WeekChart: chart}
-	if err := ProgressPanel(dashboard).Render(context.Background(), &panel); err != nil {
+	if err := ProgressPanel(dashboard, "").Render(context.Background(), &panel); err != nil {
 		t.Fatal(err)
 	}
 	panelHTML := panel.String()
@@ -145,7 +145,7 @@ func TestLastDriveNudgeHighlightsGapsAfterSevenDays(t *testing.T) {
 	}
 	for _, tt := range tests {
 		var buf bytes.Buffer
-		if err := ProgressPanel(model.Dashboard{LastDrive: tt.nudge}).Render(context.Background(), &buf); err != nil {
+		if err := ProgressPanel(model.Dashboard{LastDrive: tt.nudge}, "").Render(context.Background(), &buf); err != nil {
 			t.Fatal(err)
 		}
 		body := buf.String()

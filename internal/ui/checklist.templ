@@ -6,11 +6,7 @@ import (
 	"github.com/drywaters/permitpal/internal/model"
 )
 
-templ RequirementRow(req model.Requirement) {
-	@RequirementRowWithMessage(req, "")
-}
-
-templ RequirementRowWithMessage(req model.Requirement, savedMessage string) {
+templ RequirementRow(req model.Requirement, savedMessage string) {
 	<form
 		id={ "requirement-" + req.Key }
 		class={ "checklist-row " + requirementRowClass(req.Rating) }
@@ -70,7 +66,7 @@ templ RequirementRowWithMessage(req model.Requirement, savedMessage string) {
 }
 
 templ RequirementUpdate(req model.Requirement, dashboard model.Dashboard) {
-	@RequirementRowWithMessage(req, "Saved")
+	@RequirementRow(req, "Saved")
 	@PracticeFocus(dashboard, true)
 	@RoadTestReadinessCard(dashboard, true)
 	@ReadyEstimateSign(dashboard, true)

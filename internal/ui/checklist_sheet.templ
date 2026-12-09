@@ -27,7 +27,7 @@ templ ChecklistSheet(dashboard model.Dashboard) {
 		<span class="save-column">OK</span>
 		</div>
 		for _, req := range dashboard.Requirements {
-			@RequirementRow(req)
+			@RequirementRow(req, "")
 		}
 	</div>
 	<div class="checklist-reference">

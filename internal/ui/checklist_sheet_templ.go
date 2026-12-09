@@ -35,7 +35,7 @@ func ChecklistSheet(dashboard model.Dashboard) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		for _, req := range dashboard.Requirements {
-			templ_7745c5c3_Err = RequirementRow(req).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = RequirementRow(req, "").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
