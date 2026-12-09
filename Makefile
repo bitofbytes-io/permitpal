@@ -39,13 +39,7 @@ check-generated: templ ## Verify committed templ output is up to date
 check-js: ## Syntax-check the hand-written static JavaScript with node --check
 	@for f in static/*.js; do node --check "$$f" || exit 1; done
 
-lint: templ ## Check Go formatting and run golangci-lint (staticcheck, errcheck, gosec, govet, errorlint, bodyclose, ineffassign, unused)
-	@unformatted="$$(gofmt -l .)" || exit 1; \
-	if [ -n "$$unformatted" ]; then \
-		echo "Go files need formatting. Run gofmt -w on the listed files:" >&2; \
-		printf '%s\n' "$$unformatted" >&2; \
-		exit 1; \
-	fi
+lint: templ ## Run golangci-lint (staticcheck, errcheck, gosec, govet, errorlint, bodyclose, ineffassign, unused, gofmt)
 	GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
 
 dev: templ ## Run local visual preview with memory storage and no database
