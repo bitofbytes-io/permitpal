@@ -17,7 +17,7 @@ PLATFORMS ?= linux/amd64,linux/arm64/v8
 -include local.mk
 
 # renovate: datasource=github-releases depName=golangci/golangci-lint
-GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT_VERSION := v2.16.0
 
 .PHONY: help templ check-generated check-js lint dev run run-postgres build test migrate migrate-down migrate-status docker-build docker-buildx clean
 
