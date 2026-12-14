@@ -229,6 +229,15 @@
 			apply(button.getAttribute("data-checklist-view"));
 		});
 	});
+	// Saves replace the readiness card. Reveal the skill before the browser follows its link.
+	document.addEventListener("click", function (event) {
+		if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+			return;
+		}
+		if (event.target.closest('#road-test-readiness a[href^="#requirement-"]')) {
+			apply("sheet");
+		}
+	});
 	document.addEventListener("htmx:afterSwap", function (event) {
 		var detail = event.detail || {};
 		var target = detail.target;
