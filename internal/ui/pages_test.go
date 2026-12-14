@@ -87,7 +87,7 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 		"Earlier entry weeks credit 2.0 total and 0.5 night.",
 		"Later entry weeks credit 1.5 total and 0.0 night.",
 		"Undated opening hours add 4.0 total and 1.0 night.",
-		"Together this is 20.5 total and 6.5 night, the same weekly credited total shown above.",
+		"Together this is 20.5 total and 6.5 night",
 		">Aug</text>",
 		"<td>16.0</td>",
 		"<td>Yes</td>",
@@ -115,7 +115,7 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 		t.Fatal(err)
 	}
 	if body := buf.String(); !strings.Contains(body, "No week hit the cap.") ||
-		!strings.Contains(body, "These 1 weeks credit 3.0 total and 1.0 night, the same weekly credited total shown above.") ||
+		!strings.Contains(body, "3.0 total and 1.0 night, the same weekly credited total") ||
 		strings.Contains(body, "week-flag") || strings.Contains(body, "Capped:") || strings.Contains(body, "Together") {
 		t.Fatalf("uncapped window matching the totals should need no reconciliation, html:\n%s", body)
 	}

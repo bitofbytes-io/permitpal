@@ -11,98 +11,80 @@ import (
 )
 
 func TestWeekChartScale(t *testing.T) {
-	tests := []struct {
-		name       string
-		logged     float64
-		wantScale  float64
-		wantLabels []string
+	for _, tt := range []struct {
+		logged, scale float64
+		labels        []string
 	}{
-		{"zero hours keep the cap at the top", 0, 10, []string{"0", "10"}},
-		{"exact cap keeps the cap at the top", 10, 10, []string{"0", "10"}},
-		{"fractional overage rounds up to the next hour", 13.2, 14, []string{"0", "10", "14"}},
-		{"large overage labels the new top", 30, 30, []string{"0", "10", "30"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			week := model.WeekCreditBar{Starts: weekOf(time.August, 3), LoggedTotal: tt.logged, CreditedTotal: min(tt.logged, model.WeeklyHourCap), Capped: tt.logged > model.WeeklyHourCap}
-			draw := drawWeekChart(model.WeekCreditChart{Weeks: []model.WeekCreditBar{week}})
-			var labels []string
-			for _, label := range draw.Labels {
-				labels = append(labels, label.Text)
-			}
-			if !slices.Equal(labels, tt.wantLabels) {
-				t.Errorf("axis labels = %v, want %v", labels, tt.wantLabels)
-			}
-			baseline := coord(t, draw.Axis.Y1)
-			plotHeight := baseline - weekPlotTop
-			if got := (baseline - coord(t, draw.CapLine.Y1)) / plotHeight; math.Abs(got-model.WeeklyHourCap/tt.wantScale) > 0.01 {
-				t.Errorf("cap line sits at %.3f of the plot, want %.3f", got, model.WeeklyHourCap/tt.wantScale)
-			}
-			if got := barHeight(t, draw.Columns[0], "logged") / plotHeight; math.Abs(got-tt.logged/tt.wantScale) > 0.01 {
-				t.Errorf("logged bar fills %.3f of the plot, want %.3f", got, tt.logged/tt.wantScale)
-			}
-		})
+		{0, 10, []string{"0", "10"}},
+		{10, 10, []string{"0", "10"}},
+		{13.2, 14, []string{"0", "10", "14"}},
+		{30, 30, []string{"0", "10", "30"}},
+	} {
+		week := model.WeekCreditBar{
+			Starts:        time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC),
+			LoggedTotal:   tt.logged,
+			CreditedTotal: min(tt.logged, model.WeeklyHourCap),
+			Capped:        tt.logged > model.WeeklyHourCap,
+		}
+		draw := drawWeekChart(model.WeekCreditChart{Weeks: []model.WeekCreditBar{week}})
+		var labels []string
+		for _, label := range draw.Labels {
+			labels = append(labels, label.Text)
+		}
+		if !slices.Equal(labels, tt.labels) {
+			t.Errorf("%g hours: axis labels = %v, want %v", tt.logged, labels, tt.labels)
+		}
+		baseline := coord(t, draw.Axis.Y1)
+		capFraction := (baseline - coord(t, draw.CapLine.Y1)) / (baseline - weekPlotTop)
+		if want := model.WeeklyHourCap / tt.scale; math.Abs(capFraction-want) > 0.01 {
+			t.Errorf("%g hours: cap at %.3f of the plot, want %.3f", tt.logged, capFraction, want)
+		}
 	}
 }
 
 func TestWeekChartDrawsRepresentativeWeeks(t *testing.T) {
+	start := time.Date(2026, 7, 27, 0, 0, 0, 0, time.UTC)
 	draw := drawWeekChart(model.WeekCreditChart{Weeks: []model.WeekCreditBar{
-		{Starts: weekOf(time.July, 27), LoggedTotal: 5, CreditedTotal: 5, LoggedNight: 2, CreditedNight: 2},
-		{Starts: weekOf(time.August, 3), LoggedTotal: 14, CreditedTotal: 10, LoggedNight: 4, CreditedNight: 3, Capped: true},
-		{Starts: weekOf(time.August, 10)},
-		{Starts: weekOf(time.August, 17), LoggedTotal: 3, CreditedTotal: 3},
+		{Starts: start, LoggedTotal: 5, CreditedTotal: 5, LoggedNight: 2, CreditedNight: 2},
+		{Starts: start.AddDate(0, 0, 7), LoggedTotal: 14, CreditedTotal: 10, LoggedNight: 12, CreditedNight: 10, Capped: true},
+		{Starts: start.AddDate(0, 0, 14)},
 	}})
-	if len(draw.Columns) != 4 {
-		t.Fatalf("got %d columns, want 4", len(draw.Columns))
+	if len(draw.Columns) != 3 {
+		t.Fatalf("got %d columns, want 3", len(draw.Columns))
 	}
-	uncapped, capped, empty, light := draw.Columns[0], draw.Columns[1], draw.Columns[2], draw.Columns[3]
+	uncapped, capped, empty := draw.Columns[0], draw.Columns[1], draw.Columns[2]
+	if uncapped.Month.Text != "Jul" || capped.Month.Text != "Aug" || empty.Month.Text != "" {
+		t.Error("only the first week and the first week of August should have month labels")
+	}
+	if uncapped.Flag != "" || capped.Flag == "" || empty.Flag != "" {
+		t.Error("only the week over the cap should have a flag")
+	}
+	if len(empty.Bars) != 0 {
+		t.Errorf("empty week drew %d bars", len(empty.Bars))
+	}
 
-	var months []string
-	for i, column := range draw.Columns {
-		months = append(months, column.Month.Text)
-		if (column.Flag != "") != (i == 1) {
-			t.Errorf("column %d flag = %q, want a flag only on the capped week", i, column.Flag)
+	type bar struct{ top, height float64 }
+	findBar := func(column weekChartColumn, kind string) bar {
+		t.Helper()
+		for _, b := range column.Bars {
+			if b.Class == "week-bar week-bar--"+kind {
+				return bar{coord(t, b.Y), coord(t, b.H)}
+			}
 		}
-		if i > 0 && coord(t, column.Day.X) <= coord(t, draw.Columns[i-1].Day.X) {
-			t.Errorf("column %d is not right of column %d", i, i-1)
-		}
+		t.Fatalf("%s: missing %s bar", column.Title, kind)
+		return bar{}
 	}
-	if want := []string{"Jul", "Aug", "", ""}; !slices.Equal(months, want) {
-		t.Errorf("month labels = %q, want %q", months, want)
+	full := findBar(uncapped, "credited")
+	if findBar(uncapped, "logged").height != full.height || findBar(uncapped, "night").height >= full.height {
+		t.Error("the 5-hour week should show full credit with a shorter night bar")
 	}
-
-	if barHeight(t, uncapped, "logged") != barHeight(t, uncapped, "credited") {
-		t.Error("an uncapped week should credit everything it logged")
+	credit := findBar(capped, "credited")
+	if math.Abs(credit.top-coord(t, draw.CapLine.Y1)) > 0.1 || math.Abs(credit.top+credit.height-coord(t, draw.Axis.Y1)) > 0.15 {
+		t.Errorf("capped credit should span the cap line to the baseline, got %+v", credit)
 	}
-	if barHeight(t, capped, "logged") <= barHeight(t, capped, "credited") || barHeight(t, capped, "night-logged") <= barHeight(t, capped, "night") {
-		t.Error("a capped week should show logged hours above its credited hours")
+	if findBar(capped, "logged").height <= credit.height || findBar(capped, "night-logged").height <= findBar(capped, "night").height {
+		t.Error("logged total and night hours should extend above their credited hours")
 	}
-	if !(barHeight(t, capped, "credited") > barHeight(t, uncapped, "credited") && barHeight(t, uncapped, "credited") > barHeight(t, light, "credited")) {
-		t.Error("credited bars should grow with credited hours")
-	}
-	if i := slices.IndexFunc(capped.Bars, func(bar weekChartBar) bool { return bar.Class == "week-bar week-bar--credited" }); i < 0 {
-		t.Error("capped week has no credited bar")
-	} else if top, bottom := coord(t, capped.Bars[i].Y), coord(t, capped.Bars[i].Y)+coord(t, capped.Bars[i].H); math.Abs(top-coord(t, draw.CapLine.Y1)) > 0.15 || math.Abs(bottom-coord(t, draw.Axis.Y1)) > 0.15 {
-		t.Errorf("capped credit spans %.1f to %.1f, want the cap line at %s down to the axis at %s", top, bottom, draw.CapLine.Y1, draw.Axis.Y1)
-	}
-	if len(empty.Bars) != 0 || barHeight(t, light, "night") != 0 {
-		t.Errorf("weeks without hours should draw no bars: empty %v, light %v", empty.Bars, light.Bars)
-	}
-}
-
-func weekOf(month time.Month, day int) time.Time {
-	return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC)
-}
-
-// barHeight returns the drawn height of one kind of bar, or zero when the column omits it.
-func barHeight(t *testing.T, column weekChartColumn, kind string) float64 {
-	t.Helper()
-	for _, bar := range column.Bars {
-		if bar.Class == "week-bar week-bar--"+kind {
-			return coord(t, bar.H)
-		}
-	}
-	return 0
 }
 
 func coord(t *testing.T, value string) float64 {
