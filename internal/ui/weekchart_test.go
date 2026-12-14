@@ -17,6 +17,7 @@ func TestWeekChartScale(t *testing.T) {
 	}{
 		{0, 10, []string{"0", "10"}},
 		{10, 10, []string{"0", "10"}},
+		{11, 11, []string{"0", "10"}},
 		{13.2, 14, []string{"0", "10", "14"}},
 		{30, 30, []string{"0", "10", "30"}},
 	} {
