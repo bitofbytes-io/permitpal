@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -73,6 +74,19 @@ func TestRunReturnsErrorWhenPortIsTaken(t *testing.T) {
 	}
 }
 
+func TestRunReturnsErrorWhenServerFails(t *testing.T) {
+	setDevEnv(t, freePort(t, ":0"), "off")
+	acceptErr := errors.New("accept failed")
+	t.Cleanup(func() { listen = net.Listen })
+	listen = func(string, string) (net.Listener, error) { return failingListener{err: acceptErr}, nil }
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := run(ctx); !errors.Is(err, acceptErr) {
+		t.Fatalf("run error = %v, want %v", err, acceptErr)
+	}
+}
+
 func TestRunReleasesListenersWhenCanceled(t *testing.T) {
 	port := freePort(t, ":0")
 	metricsPort := freePort(t, "127.0.0.1:0")
@@ -109,6 +123,12 @@ func TestRunReleasesListenersWhenCanceled(t *testing.T) {
 	mustListen(t, ":"+port)
 	mustListen(t, "127.0.0.1:"+metricsPort)
 }
+
+type failingListener struct{ err error }
+
+func (l failingListener) Accept() (net.Conn, error) { return nil, l.err }
+func (failingListener) Close() error                { return nil }
+func (failingListener) Addr() net.Addr              { return &net.TCPAddr{} }
 
 func setDevEnv(t *testing.T, port, metricsAddr string) {
 	t.Helper()

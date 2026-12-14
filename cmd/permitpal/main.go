@@ -19,6 +19,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
+// listen is replaced in tests to simulate a failing public listener.
+var listen = net.Listen
+
 func main() {
 	if err := run(context.Background()); err != nil {
 		slog.Error("permitpal stopped", "error", err)
@@ -46,7 +49,7 @@ func run(ctx context.Context) error {
 	srv := server.New(cfg, store, logger).HTTPServer()
 	// Bind the public port before the optional metrics listener, so a port
 	// collision disables metrics instead of stopping PermitPal.
-	listener, err := net.Listen("tcp", srv.Addr)
+	listener, err := listen("tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("server failed: %w", err)
 	}
@@ -67,10 +70,11 @@ func run(ctx context.Context) error {
 		}
 	}()
 
+	var runErr error
 	select {
 	case <-ctx.Done():
 	case err := <-serverErr:
-		logger.Error("server failed", "error", err)
+		runErr = fmt.Errorf("server failed: %w", err)
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -81,7 +85,7 @@ func run(ctx context.Context) error {
 	if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("metrics shutdown failed", "error", err)
 	}
-	return nil
+	return runErr
 }
 
 func slogLevel(cfg *config.Config) slog.Level {
