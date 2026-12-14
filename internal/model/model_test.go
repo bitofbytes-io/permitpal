@@ -1,38 +1,51 @@
 package model
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
 
-func TestEstimateReadyDateUsesAveragePaceFromStartDate(t *testing.T) {
-	issueDate := time.Date(2025, 7, 24, 0, 0, 0, 0, time.Local)
-	profile := Profile{
-		PermitIssueDate: &issueDate,
-		TotalHours:      34.5,
-		NightHours:      6.0,
+func TestEstimateReadyDate(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
 	}
-	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.Local)
-
-	got := estimateText(EstimateReadyDate(profile, now))
-	if got != "On pace for November 25, 2026" {
-		t.Fatalf("EstimateReadyDate() = %q, want %q", got, "On pace for November 25, 2026")
-	}
-}
-
-func TestEstimateReadyDateRequiresNightHours(t *testing.T) {
-	issueDate := time.Date(2026, 1, 15, 0, 0, 0, 0, time.Local)
-	profile := Profile{
-		PermitIssueDate: &issueDate,
-		TotalHours:      60,
-		NightHours:      0,
-	}
-	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.Local)
-
-	got := estimateText(EstimateReadyDate(profile, now))
-	if got != "Add night hours to estimate" {
-		t.Fatalf("EstimateReadyDate() = %q, want %q", got, "Add night hours to estimate")
+	// The issue date comes back from Postgres at UTC midnight. The clock
+	// is already on the next UTC day late in the New York evening.
+	late := time.Date(2026, 9, 26, 23, 30, 0, 0, loc)
+	issueDay := time.Date(2026, 1, 1, 20, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		name, issued string
+		now          time.Time
+		total, night float64
+		date         string
+		waitingOn    ReadyConstraint
+		hint         string
+	}{
+		{"total pace", "2025-07-24", dateOn("2026-05-01"), 34.5, 6, "2026-11-25", ConstraintTotalHours, ""},
+		{"night pace", "2025-01-01", dateOn("2025-10-28"), 30, 2, "2029-02-09", ConstraintNightHours, ""},
+		{"local date", "2026-09-01", late, 2, 10, "2028-09-20", ConstraintTotalHours, ""},
+		{"no night hours", "2026-01-15", dateOn("2026-05-01"), 60, 0, "", "", "Add night hours to estimate"},
+		{"started on issue date", "2026-01-01", issueDay, 60, 4, "", "", "Add hours to estimate"},
+		{"complete on issue date", "2026-01-01", issueDay, 60, 10, "2026-10-01", ConstraintPermitHold, ""},
+		{"pace ahead of hold", "2026-01-01", dateOn("2026-03-02"), 40, 10, "2026-10-01", ConstraintPermitHold, ""},
+		{"complete before hold", "2026-01-01", dateOn("2026-05-01"), 60, 10, "2026-10-01", ConstraintPermitHold, ""},
+		{"last evening", "2026-01-01", time.Date(2026, 9, 30, 23, 0, 0, 0, time.UTC), 60, 10, "2026-10-01", ConstraintPermitHold, ""},
+		{"hold ends today", "2026-01-01", dateOn("2026-10-01"), 60, 10, "", "", "Ready when every skill is rated Good"},
+		{"hold over", "2025-01-01", dateOn("2025-10-28"), 60, 10, "", "", "Ready when every skill is rated Good"},
+		{"February", "2026-05-31", dateOn("2026-06-01"), 60, 10, "2027-02-28", ConstraintPermitHold, ""},
+		{"leap year", "2027-05-31", dateOn("2027-06-01"), 60, 10, "2028-02-29", ConstraintPermitHold, ""},
+		{"April", "2026-07-31", dateOn("2026-08-01"), 60, 10, "2027-04-30", ConstraintPermitHold, ""},
+		{"May 30", "2026-05-30", dateOn("2026-05-31"), 60, 10, "2027-02-28", ConstraintPermitHold, ""},
+		{"mid month", "2026-05-15", dateOn("2026-05-16"), 60, 10, "2027-02-15", ConstraintPermitHold, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			start := dateOn(tt.issued)
+			got := EstimateReadyDate(Profile{PermitIssueDate: &start, TotalHours: tt.total, NightHours: tt.night}, tt.now)
+			if DateValue(got.Date) != tt.date || got.WaitingOn != tt.waitingOn || got.Hint != tt.hint {
+				t.Fatalf("got %+v, want date %q, constraint %q, hint %q", got, tt.date, tt.waitingOn, tt.hint)
+			}
+		})
 	}
 }
 
@@ -59,21 +72,6 @@ func TestParseDateUsesGivenLocation(t *testing.T) {
 	}
 	if got.Location() != loc || DateValue(got) != "2026-05-02" {
 		t.Fatalf("ParseDate = %v, want 2026-05-02 in %v", got, loc)
-	}
-}
-
-func TestEstimateUsesLocalDateLateInTheEvening(t *testing.T) {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Postgres returns dates as UTC midnight; 23:30 in New York is already the next day in UTC.
-	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
-	now := time.Date(2026, 9, 26, 23, 30, 0, 0, loc)
-	// Slow enough that the pace, not the permit hold, sets the date.
-	profile := Profile{PermitIssueDate: &start, TotalHours: 2, NightHours: 10}
-	if got := estimateText(EstimateReadyDate(profile, now)); got != "On pace for September 20, 2028" {
-		t.Fatalf("EstimateReadyDate() = %q, want pace from 25 elapsed days", got)
 	}
 }
 
@@ -108,76 +106,6 @@ func TestNewDriverDefaultsAndFocus(t *testing.T) {
 	}
 	if rating, ok := ParseRating(""); !ok || rating != RatingNotRated {
 		t.Fatal("empty rating should be not rated")
-	}
-}
-func TestEstimateUsesLaterNightProjection(t *testing.T) {
-	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	now := start.AddDate(0, 0, 300)
-	profile := Profile{PermitIssueDate: &start, TotalHours: 30, NightHours: 2}
-	estimate := EstimateReadyDate(profile, now)
-	if got := estimateText(estimate); got != "On pace for February 9, 2029" || estimate.WaitingOn != ConstraintNightHours {
-		t.Fatalf("EstimateReadyDate() = %q waiting on %q", got, estimate.WaitingOn)
-	}
-	profile.TotalHours = 60
-	profile.NightHours = 10
-	if got := estimateText(EstimateReadyDate(profile, now)); got != "Ready when every skill is rated Good" {
-		t.Fatal(got)
-	}
-}
-
-func TestEstimateWaitsOnTotalHoursWhenSlowest(t *testing.T) {
-	issueDate := time.Date(2025, 7, 24, 0, 0, 0, 0, time.UTC)
-	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
-	profile := Profile{PermitIssueDate: &issueDate, TotalHours: 34.5, NightHours: 6}
-	if estimate := EstimateReadyDate(profile, now); estimate.WaitingOn != ConstraintTotalHours {
-		t.Fatalf("WaitingOn = %q, want %q", estimate.WaitingOn, ConstraintTotalHours)
-	}
-}
-
-func TestEstimateHoldsUntilNineMonthsAfterIssue(t *testing.T) {
-	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name         string
-		now          time.Time
-		total, night float64
-		want         string
-	}{
-		{"hours complete on issue date", time.Date(2026, 1, 1, 20, 0, 0, 0, time.UTC), 60, 10, "Hold ends October 1, 2026"},
-		{"hours started on issue date", time.Date(2026, 1, 1, 20, 0, 0, 0, time.UTC), 60, 4, "Add hours to estimate"},
-		{"pace ahead of hold", time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC), 40, 10, "Hold ends October 1, 2026"},
-		{"hours complete before hold", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 60, 10, "Hold ends October 1, 2026"},
-		{"day before hold ends", time.Date(2026, 9, 30, 23, 0, 0, 0, time.UTC), 60, 10, "Hold ends October 1, 2026"},
-		{"hold ends today", time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), 60, 10, "Ready when every skill is rated Good"},
-	}
-	for _, tt := range tests {
-		profile := Profile{PermitIssueDate: &start, TotalHours: tt.total, NightHours: tt.night}
-		estimate := EstimateReadyDate(profile, tt.now)
-		if got := estimateText(estimate); got != tt.want {
-			t.Errorf("%s: EstimateReadyDate() = %q, want %q", tt.name, got, tt.want)
-		}
-		if estimate.Date != nil && estimate.WaitingOn != ConstraintPermitHold {
-			t.Errorf("%s: WaitingOn = %q, want %q", tt.name, estimate.WaitingOn, ConstraintPermitHold)
-		}
-	}
-}
-
-func TestEstimateHoldClampsToMonthEnd(t *testing.T) {
-	tests := []struct {
-		start time.Time
-		want  string
-	}{
-		// February 2027 has no 31st, so the hold ends on its last day.
-		{time.Date(2026, 5, 31, 0, 0, 0, 0, time.UTC), "Hold ends February 28, 2027"},
-		{time.Date(2027, 5, 31, 0, 0, 0, 0, time.UTC), "Hold ends February 29, 2028"},
-		{time.Date(2026, 7, 31, 0, 0, 0, 0, time.UTC), "Hold ends April 30, 2027"},
-		{time.Date(2026, 5, 30, 0, 0, 0, 0, time.UTC), "Hold ends February 28, 2027"},
-		{time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC), "Hold ends February 15, 2027"},
-	}
-	for _, tt := range tests {
-		profile := Profile{PermitIssueDate: &tt.start, TotalHours: 60, NightHours: 10}
-		if got := estimateText(EstimateReadyDate(profile, tt.start.AddDate(0, 0, 1))); got != tt.want {
-			t.Errorf("issued %s: EstimateReadyDate() = %q, want %q", DateValue(&tt.start), got, tt.want)
-		}
 	}
 }
 
@@ -215,42 +143,4 @@ func TestPermitHoldCountsDownToHoldEnd(t *testing.T) {
 	if hold := NewPermitHold(Profile{}, start); hold != (PermitHold{}) {
 		t.Errorf("no issue date: NewPermitHold() = %+v, want zero", hold)
 	}
-}
-
-func TestRoadTestStepsDateTheRoadTestWhileHoldRuns(t *testing.T) {
-	ends := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name string
-		hold PermitHold
-		want string
-	}{
-		{"hold running", PermitHold{Ends: &ends, DaysLeft: 12}, "The test date must be Oct 1, 2026 or later."},
-		{"hold over", PermitHold{Ends: &ends}, "Book a road test appointment."},
-		{"no issue date", PermitHold{}, "Book a road test appointment."},
-	}
-	for _, tt := range tests {
-		steps := RoadTestSteps(tt.hold)
-		titles := make([]string, len(steps))
-		for i, step := range steps {
-			titles[i] = step.Title
-		}
-		if got := strings.Join(titles, ", "); got != "Be at least 16, 6 months with no violations, Proof of insurance, Schedule the road test" {
-			t.Fatalf("RoadTestSteps() titles = %q", got)
-		}
-		if got := steps[len(steps)-1].Detail; got != tt.want {
-			t.Errorf("%s: road test detail = %q, want %q", tt.name, got, tt.want)
-		}
-	}
-}
-
-// estimateText renders an estimate the way the dashboard shows it.
-func estimateText(estimate ReadyEstimate) string {
-	if estimate.Date != nil {
-		label := "On pace for "
-		if estimate.WaitingOn == ConstraintPermitHold {
-			label = "Hold ends "
-		}
-		return label + estimate.Date.Format("January 2, 2006")
-	}
-	return estimate.Hint
 }

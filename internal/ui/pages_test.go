@@ -1,14 +1,22 @@
 package ui
 
 import (
-	"bytes"
-	"context"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/drywaters/permitpal/internal/model"
 )
+
+func renderComponent(t *testing.T, component templ.Component) string {
+	t.Helper()
+	var buf strings.Builder
+	if err := component.Render(t.Context(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
 
 func TestProgressPanelNamesReadyConstraint(t *testing.T) {
 	date := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
@@ -22,34 +30,25 @@ func TestProgressPanelNamesReadyConstraint(t *testing.T) {
 		{model.ReadyEstimate{Date: &date, WaitingOn: model.ConstraintTotalHours}, []string{"On pace for", "Waiting on total hours"}},
 	}
 	for _, tt := range tests {
-		var buf bytes.Buffer
-		if err := ProgressPanel(model.Dashboard{ReadyEstimate: tt.estimate}, "").Render(context.Background(), &buf); err != nil {
-			t.Fatal(err)
-		}
+		body := renderComponent(t, ProgressPanel(model.Dashboard{ReadyEstimate: tt.estimate}, ""))
 		for _, want := range tt.want {
-			if !strings.Contains(buf.String(), want) {
+			if !strings.Contains(body, want) {
 				t.Errorf("%s: panel missing %q", tt.estimate.WaitingOn, want)
 			}
 		}
 	}
 
-	var buf bytes.Buffer
-	if err := ProgressPanel(model.Dashboard{ReadyEstimate: model.ReadyEstimate{Hint: "Add hours to estimate"}}, "").Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(buf.String(), "estimate-note") {
+	body := renderComponent(t, ProgressPanel(model.Dashboard{ReadyEstimate: model.ReadyEstimate{Hint: "Add hours to estimate"}}, ""))
+	if strings.Contains(body, "estimate-note") {
 		t.Error("hint-only estimate should not show a constraint note")
 	}
 
-	var ready bytes.Buffer
-	if err := ProgressPanel(model.Dashboard{
+	ready := renderComponent(t, ProgressPanel(model.Dashboard{
 		ReadyEstimate: model.ReadyEstimate{Hint: "Ready when every skill is rated Good"},
 		Readiness:     model.RoadTestReadiness{Ready: true},
-	}, "").Render(context.Background(), &ready); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(ready.String(), "Hours and skills are met") || strings.Contains(ready.String(), "Ready when every skill is rated Good") {
-		t.Fatalf("ready estimate should agree with the readiness card: %s", ready.String())
+	}, ""))
+	if !strings.Contains(ready, "Hours and skills are met") || strings.Contains(ready, "Ready when every skill is rated Good") {
+		t.Fatalf("ready estimate should agree with the readiness card: %s", ready)
 	}
 }
 
@@ -70,11 +69,8 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 		TotalHours:   20.5,
 		NightHours:   6.5,
 	}
-	var buf bytes.Buffer
-	if err := WeekCreditChart(chart).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	body := buf.String()
+
+	body := renderComponent(t, WeekCreditChart(chart))
 	for _, want := range []string{
 		"Hours by entry week",
 		"1 weeks hit the 10-hour cap.",
@@ -109,23 +105,16 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 		t.Fatalf("screen-reader table must stay outside the disclosure, html:\n%s", body)
 	}
 
-	buf.Reset()
 	uncapped := model.WeekCreditChart{Weeks: chart.Weeks[1:], WindowTotal: 3, WindowNight: 1, TotalHours: 3, NightHours: 1}
-	if err := WeekCreditChart(uncapped).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	if body := buf.String(); !strings.Contains(body, "No week hit the cap.") ||
+	body = renderComponent(t, WeekCreditChart(uncapped))
+	if !strings.Contains(body, "No week hit the cap.") ||
 		!strings.Contains(body, "3.0 total and 1.0 night, the same weekly credited total") ||
 		strings.Contains(body, "week-flag") || strings.Contains(body, "Capped:") || strings.Contains(body, "Together") {
 		t.Fatalf("uncapped window matching the totals should need no reconciliation, html:\n%s", body)
 	}
 
-	var panel bytes.Buffer
 	dashboard := model.Dashboard{HourCredit: model.HourCredit{TotalHours: chart.TotalHours, NightHours: chart.NightHours}, WeekChart: chart}
-	if err := ProgressPanel(dashboard, "").Render(context.Background(), &panel); err != nil {
-		t.Fatal(err)
-	}
-	panelHTML := panel.String()
+	panelHTML := renderComponent(t, ProgressPanel(dashboard, ""))
 	if !strings.Contains(panelHTML, "Weekly credited hours: 20.5 total, including 6.5 night.") || !strings.Contains(panelHTML, "Together this is 20.5 total and 6.5 night") {
 		t.Fatalf("panel totals diverged: %s", panelHTML)
 	}
@@ -164,11 +153,7 @@ func TestLastDriveNudgeHighlightsGapsAfterSevenDays(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		var buf bytes.Buffer
-		if err := ProgressPanel(model.Dashboard{LastDrive: tt.nudge}, "").Render(context.Background(), &buf); err != nil {
-			t.Fatal(err)
-		}
-		body := buf.String()
+		body := renderComponent(t, ProgressPanel(model.Dashboard{LastDrive: tt.nudge}, ""))
 		for _, want := range tt.want {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: panel missing %q", tt.name, want)
@@ -191,20 +176,17 @@ func TestWhatsLeftCountsDownPermitHold(t *testing.T) {
 	}{
 		{"running", model.PermitHold{Ends: &ends, DaysLeft: 45}, []string{"<strong>45</strong> days to go", "9-month hold ends Dec 2, 2026", "must be Dec 2, 2026 or later"}},
 		{"last day", model.PermitHold{Ends: &ends, DaysLeft: 1}, []string{"<strong>1</strong> day to go"}},
-		{"over", model.PermitHold{Ends: &ends}, []string{"Hold complete", "9-month hold ended Dec 2, 2026"}},
-		{"no issue date", model.PermitHold{}, []string{"Add your permit issue date to count down the 9-month hold."}},
+		{"over", model.PermitHold{Ends: &ends}, []string{"Hold complete", "9-month hold ended Dec 2, 2026", "Book a road test appointment."}},
+		{"no issue date", model.PermitHold{}, []string{"Add your permit issue date to count down the 9-month hold.", "Book a road test appointment."}},
 	}
 	for _, tt := range tests {
-		var buf bytes.Buffer
-		if err := WhatsLeft(model.Dashboard{PermitHold: tt.hold}, false).Render(context.Background(), &buf); err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range append(tt.want, "6 months with no violations", "Proof of insurance", "Schedule the road test") {
-			if !strings.Contains(buf.String(), want) {
+		body := renderComponent(t, WhatsLeft(model.Dashboard{PermitHold: tt.hold}, false))
+		for _, want := range append(tt.want, "Be at least 16", "6 months with no violations", "Proof of insurance", "Schedule the road test") {
+			if !strings.Contains(body, want) {
 				t.Errorf("%s: card missing %q", tt.name, want)
 			}
 		}
-		if strings.Contains(buf.String(), "hx-swap-oob") {
+		if strings.Contains(body, "hx-swap-oob") {
 			t.Errorf("%s: in-page card should not swap out of band", tt.name)
 		}
 	}
@@ -231,17 +213,14 @@ func TestWhatsLeftShowsAppointmentCountdownAndWarnings(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		var buf bytes.Buffer
-		if err := WhatsLeft(model.Dashboard{Appointment: tt.appointment}, false).Render(context.Background(), &buf); err != nil {
-			t.Fatal(err)
-		}
+		body := renderComponent(t, WhatsLeft(model.Dashboard{Appointment: tt.appointment}, false))
 		for _, want := range tt.want {
-			if !strings.Contains(buf.String(), want) {
+			if !strings.Contains(body, want) {
 				t.Errorf("%s: card missing %q", tt.name, want)
 			}
 		}
 		for _, notWant := range tt.notWant {
-			if strings.Contains(buf.String(), notWant) {
+			if strings.Contains(body, notWant) {
 				t.Errorf("%s: card contains %q", tt.name, notWant)
 			}
 		}
@@ -250,24 +229,17 @@ func TestWhatsLeftShowsAppointmentCountdownAndWarnings(t *testing.T) {
 
 func TestProgressFormHasAppointmentField(t *testing.T) {
 	date := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	var buf bytes.Buffer
 	dashboard := model.Dashboard{Profile: model.Profile{RoadTestDate: &date}}
-	if err := ProgressForm(dashboard).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
+	body := renderComponent(t, ProgressForm(dashboard))
 	for _, want := range []string{`name="road_test_date"`, `type="date"`, `value="2026-12-01"`, "Road test appointment (optional)"} {
-		if !strings.Contains(buf.String(), want) {
-			t.Errorf("form missing %q: %s", want, buf.String())
+		if !strings.Contains(body, want) {
+			t.Errorf("form missing %q: %s", want, body)
 		}
 	}
 }
 
 func TestProfileUpdateRefreshesCountdown(t *testing.T) {
-	var buf bytes.Buffer
-	if err := ProfileUpdate(model.Dashboard{}).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	body := buf.String()
+	body := renderComponent(t, ProfileUpdate(model.Dashboard{}))
 	if !strings.Contains(body, `id="progress-panel"`) || !strings.Contains(body, "Progress saved") {
 		t.Errorf("update missing saved progress panel: %s", body)
 	}
@@ -280,70 +252,42 @@ func TestProfileUpdateRefreshesCountdown(t *testing.T) {
 }
 
 func TestRequirementUpdateRefreshesReadyEstimate(t *testing.T) {
-	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
-	permit := time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC)
-	profile := model.Profile{PermitIssueDate: &permit, TotalHours: 60, NightHours: 10}
-	requirements := model.DefaultRequirements(now)
-	for i := range requirements {
-		requirements[i].Rating = model.RatingGood
-	}
-	requirements[0].Rating = model.RatingFair
-	partial := model.NewDashboard(model.NewDriver("aiden"), profile, requirements, now)
-	var buf bytes.Buffer
-	if err := RequirementUpdate(requirements[0], partial).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	body := buf.String()
-	for _, want := range []string{`id="ready-estimate"`, `hx-swap-oob="outerHTML"`, "Ready when every skill is rated Good"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("not-ready skill save missing %q\n%s", want, body)
+	const hint = "Ready when every skill is rated Good"
+	const met = "Hours and skills are met"
+	for _, tt := range []struct {
+		rating     model.RequirementRating
+		ready      bool
+		want, omit string
+	}{
+		{model.RatingFair, false, hint, met},
+		{model.RatingGood, true, met, hint},
+	} {
+		req := model.Requirement{Key: "quick-stop", Title: "Quick stop", Rating: tt.rating}
+		dashboard := model.Dashboard{
+			ReadyEstimate: model.ReadyEstimate{Hint: hint},
+			Readiness:     model.RoadTestReadiness{Ready: tt.ready},
 		}
-	}
-	if strings.Contains(body, "Hours and skills are met") {
-		t.Fatalf("not-ready skill save showed the ready estimate:\n%s", body)
-	}
-
-	requirements[0].Rating = model.RatingGood
-	ready := model.NewDashboard(model.NewDriver("aiden"), profile, requirements, now)
-	buf.Reset()
-	if err := RequirementUpdate(requirements[0], ready).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	body = buf.String()
-	for _, want := range []string{`id="ready-estimate"`, `hx-swap-oob="outerHTML"`, "Hours and skills are met", ">Ready<"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("ready skill save missing %q\n%s", want, body)
+		body := renderComponent(t, RequirementUpdate(req, dashboard))
+		// The estimate, practice focus and readiness card all refresh on a skill save.
+		if !strings.Contains(body, `id="ready-estimate"`) || strings.Count(body, `hx-swap-oob="outerHTML"`) != 3 {
+			t.Errorf("%s save missing out-of-band updates: %s", tt.rating, body)
 		}
-	}
-	if strings.Contains(body, "Ready when every skill is rated Good") {
-		t.Fatalf("ready skill save left the old estimate:\n%s", body)
+		if !strings.Contains(body, tt.want) || strings.Contains(body, tt.omit) || strings.Contains(body, ">Ready<") != tt.ready {
+			t.Errorf("%s save showed inconsistent readiness: %s", tt.rating, body)
+		}
 	}
 }
 
 func TestRoadTestReadinessCardPartialAndReady(t *testing.T) {
-	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
-	requirements := model.DefaultRequirements(now)
-	for i := range requirements {
-		requirements[i].Rating = model.RatingGood
-	}
-	for key, rating := range map[string]model.RequirementRating{
-		"turn-about": model.RatingNotRated,
-		"backing":    model.RatingFair,
-		"left-turns": model.RatingBad,
-		"following":  model.RatingNotRated,
-	} {
-		for i := range requirements {
-			if requirements[i].Key == key {
-				requirements[i].Rating = rating
-			}
-		}
-	}
-	partial := model.NewDashboard(model.NewDriver("aiden"), model.Profile{TotalHours: 42, NightHours: 6.5}, requirements, now)
-	var buf bytes.Buffer
-	if err := RoadTestReadinessCard(partial, false).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	body := buf.String()
+	partial := model.Dashboard{Readiness: model.RoadTestReadiness{
+		TotalHoursLeft: 18, NightHoursLeft: 3.5,
+		Groups: []model.ReadinessGroup{
+			{Category: "Maneuvers", Items: []model.Requirement{{Key: "turn-about", Title: "Turn about"}, {Key: "backing", Title: "Backing"}}},
+			{Category: "Intersections", Items: []model.Requirement{{Key: "left-turns", Title: "Left turns"}}},
+			{Category: "General driving", Items: []model.Requirement{{Key: "following", Title: "Following"}}},
+		},
+	}}
+	body := renderComponent(t, RoadTestReadinessCard(partial, false))
 	for _, want := range []string{
 		`id="road-test-readiness"`,
 		"Road test readiness",
@@ -365,20 +309,12 @@ func TestRoadTestReadinessCardPartialAndReady(t *testing.T) {
 			t.Errorf("partial card missing %q\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "hx-swap-oob") || strings.Contains(body, "readiness-card--ready") || strings.Contains(body, ">Ready<") || strings.Contains(body, "Quick stop") {
-		t.Fatalf("partial card should stay not-ready and omit mastered skills:\n%s", body)
+	if strings.Contains(body, "hx-swap-oob") || strings.Contains(body, "readiness-card--ready") || strings.Contains(body, ">Ready<") {
+		t.Fatalf("partial card should stay in-page and not ready:\n%s", body)
 	}
 
-	readyReqs := model.DefaultRequirements(now)
-	for i := range readyReqs {
-		readyReqs[i].Rating = model.RatingGood
-	}
-	ready := model.NewDashboard(model.NewDriver("aiden"), model.Profile{TotalHours: 60, NightHours: 10}, readyReqs, now)
-	buf.Reset()
-	if err := RoadTestReadinessCard(ready, true).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	body = buf.String()
+	ready := model.Dashboard{Readiness: model.RoadTestReadiness{Ready: true}}
+	body = renderComponent(t, RoadTestReadinessCard(ready, true))
 	for _, want := range []string{`id="road-test-readiness"`, `hx-swap-oob="outerHTML"`, "readiness-card--ready", ">Ready<", "Credited hours and every skill are met."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("ready card missing %q\n%s", want, body)

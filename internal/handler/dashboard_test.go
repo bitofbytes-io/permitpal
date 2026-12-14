@@ -15,67 +15,8 @@ import (
 	"github.com/drywaters/permitpal/internal/middleware"
 	"github.com/drywaters/permitpal/internal/model"
 	"github.com/drywaters/permitpal/internal/repository"
-	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 )
-
-func TestUpdateRequirementReturnsSavedFeedback(t *testing.T) {
-	rec := updateRequirementWithNotes(t, "practiced smooth merges")
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d; body = %q", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "Saved") {
-		t.Fatalf("body = %q, want Saved feedback", rec.Body.String())
-	}
-}
-
-func TestRequirementNotesLengthLimit(t *testing.T) {
-	notes := strings.Repeat("a", maxNotesChars+1)
-	rec := updateRequirementWithNotes(t, notes)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-	want := "Notes must be 1000 characters or fewer"
-	if !strings.Contains(rec.Body.String(), want) {
-		t.Fatalf("body = %q, want %q", rec.Body.String(), want)
-	}
-}
-
-func TestRequirementNotesLengthLimitCountsRunes(t *testing.T) {
-	notes := strings.Repeat("é", maxNotesChars)
-
-	rec := updateRequirementWithNotes(t, notes)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d; body = %q", rec.Code, http.StatusOK, rec.Body.String())
-	}
-}
-
-func updateRequirementWithNotes(t *testing.T, notes string) *httptest.ResponseRecorder {
-	t.Helper()
-	form := url.Values{
-		"rating": {"fair"},
-		"notes":  {notes},
-	}
-	req := httptest.NewRequest(http.MethodPost, "/requirements/use-of-lane", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	router := chi.NewRouter()
-	store := repository.NewMemoryStore(time.Now())
-	driver, err := store.EnsureDriver(context.Background(), "aiden", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	req = req.WithContext(middleware.WithDriver(req.Context(), driver))
-	handler := NewDashboardHandler(store, time.Local)
-	router.Post("/requirements/{key}", handler.UpdateRequirement)
-
-	router.ServeHTTP(rec, req)
-
-	return rec
-}
 
 func TestRatingDefaultsToLocalDateLateInTheEvening(t *testing.T) {
 	loc, err := time.LoadLocation("America/New_York")
@@ -83,28 +24,9 @@ func TestRatingDefaultsToLocalDateLateInTheEvening(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 9, 26, 23, 30, 0, 0, loc)
-	store := repository.NewMemoryStore(now)
-	driver, err := store.EnsureDriver(context.Background(), "aiden", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := NewDashboardHandler(store, loc)
-	handler.now = func() time.Time { return now.UTC() }
-	router := chi.NewRouter()
-	router.Post("/requirements/{key}", handler.UpdateRequirement)
-	form := url.Values{"rating": {"good"}}
-	req := httptest.NewRequest(http.MethodPost, "/requirements/quick-stop", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req.WithContext(middleware.WithDriver(req.Context(), driver)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d; body = %q", rec.Code, rec.Body.String())
-	}
-	tracker, err := store.GetTracker(context.Background(), driver.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requirement, _ := model.RequirementByKey(tracker.Requirements, "quick-stop")
+	f := newFormFixture(t, "memory", now.UTC(), loc)
+	f.save(t, quickStop, url.Values{"rating": {"good"}})
+	requirement, _ := model.RequirementByKey(f.load(t).Requirements, "quick-stop")
 	if got := model.DateValue(requirement.RatedOn); got != "2026-09-26" {
 		t.Fatalf("rated on = %q, want the New York date 2026-09-26", got)
 	}

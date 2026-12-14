@@ -1,6 +1,9 @@
 package model
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestRoadTestReadinessNotReadyUntilHoursAndSkillsAreMet(t *testing.T) {
 	now := dateOn("2026-10-27")
@@ -22,43 +25,39 @@ func TestRoadTestReadinessNotReadyUntilHoursAndSkillsAreMet(t *testing.T) {
 		t.Fatalf("first group = %+v", fresh.Readiness.Groups[0])
 	}
 
-	reqs := DefaultRequirements(now)
-	for i := range reqs {
-		reqs[i].Rating = RatingGood
-	}
-	byKey := map[string]int{}
+	reqs := mastered(fresh.Requirements)
 	for i, req := range reqs {
-		byKey[req.Key] = i
+		switch req.Key {
+		case "turn-about", "following":
+			reqs[i].Rating = RatingNotRated
+		case "backing":
+			reqs[i].Rating = RatingFair
+		case "left-turns":
+			reqs[i].Rating = RatingBad
+		}
 	}
-	reqs[byKey["turn-about"]].Rating = RatingNotRated
-	reqs[byKey["backing"]].Rating = RatingFair
-	reqs[byKey["left-turns"]].Rating = RatingBad
-	reqs[byKey["following"]].Rating = RatingNotRated
-	reqs[byKey["quick-stop"]].Rating = RatingGood
-	partialProfile := Profile{TotalHours: 42, NightHours: 6.5}
-	partial := NewRoadTestReadiness(CreditHours(partialProfile), reqs)
+	partial := NewDashboard(fresh.Driver, Profile{TotalHours: 42, NightHours: 6.5}, reqs, now).Readiness
 	if partial.Ready || partial.TotalHoursLeft != 18 || partial.NightHoursLeft != 3.5 {
 		t.Fatalf("partial = %+v", partial)
 	}
-	if len(partial.Groups) != 3 || partial.Groups[0].Category != categoryManeuvers || partial.Groups[1].Category != categoryIntersections || partial.Groups[2].Category != categoryGeneralDriving {
+	want := []struct {
+		category string
+		keys     []string
+	}{
+		{categoryManeuvers, []string{"turn-about", "backing"}},
+		{categoryIntersections, []string{"left-turns"}},
+		{categoryGeneralDriving, []string{"following"}},
+	}
+	if len(partial.Groups) != len(want) {
 		t.Fatalf("groups = %+v", partial.Groups)
 	}
-	if keys := requirementKeys(partial.Groups[0].Items); keys[0] != "turn-about" || keys[1] != "backing" {
-		t.Fatalf("maneuvers = %v", keys)
-	}
-	if partial.Groups[1].Items[0].Key != "left-turns" || partial.Groups[2].Items[0].Key != "following" {
-		t.Fatalf("later groups = %+v", partial.Groups)
-	}
-	for _, group := range partial.Groups {
-		for _, item := range group.Items {
-			if item.Key == "quick-stop" || item.Rating == RatingGood {
-				t.Fatalf("mastered skill listed: %+v", item)
-			}
+	for i, group := range partial.Groups {
+		if group.Category != want[i].category || !slices.Equal(requirementKeys(group.Items), want[i].keys) {
+			t.Errorf("group %d = %+v, want %+v", i, group, want[i])
 		}
 	}
 
-	readyProfile := Profile{TotalHours: 70, NightHours: 12}
-	ready := NewRoadTestReadiness(CreditHours(readyProfile), mastered(DefaultRequirements(now)))
+	ready := NewDashboard(fresh.Driver, Profile{TotalHours: 70, NightHours: 12}, mastered(fresh.Requirements), now).Readiness
 	if !ready.Ready || ready.TotalHoursLeft != 0 || ready.NightHoursLeft != 0 || len(ready.Groups) != 0 {
 		t.Fatalf("over-credit ready = %+v", ready)
 	}
@@ -66,24 +65,25 @@ func TestRoadTestReadinessNotReadyUntilHoursAndSkillsAreMet(t *testing.T) {
 
 func TestRoadTestReadinessUsesCreditedHours(t *testing.T) {
 	// Sixty recorded hours in one week credit only the weekly cap.
-	capped := saveHours(Profile{}, 60, 10, dateOn("2026-03-02"))
+	start := dateOn("2026-03-02")
+	reqs := mastered(DefaultRequirements(start))
+	capped := saveHours(Profile{}, 60, 10, start)
 	credit := CreditHours(capped)
 	if credit.TotalHours != 10 || credit.NightHours != 10 {
 		t.Fatalf("credit = %+v, want 10/10", credit)
 	}
-	got := NewRoadTestReadiness(credit, mastered(DefaultRequirements(dateOn("2026-03-02"))))
+	got := NewRoadTestReadiness(credit, reqs)
 	if got.Ready || got.TotalHoursLeft != 50 || got.NightHoursLeft != 0 || len(got.Groups) != 0 {
 		t.Fatalf("capped readiness = %+v", got)
 	}
 
 	// Night can be shorter than the total that is still required.
-	shortNight := NewRoadTestReadiness(HourCredit{TotalHours: 55, NightHours: 2}, mastered(DefaultRequirements(dateOn("2026-03-02"))))
+	shortNight := NewRoadTestReadiness(HourCredit{TotalHours: 55, NightHours: 2}, reqs)
 	if shortNight.Ready || shortNight.TotalHoursLeft != 5 || shortNight.NightHoursLeft != 8 {
 		t.Fatalf("short night = %+v", shortNight)
 	}
 
 	spread := Profile{}
-	start := dateOn("2026-03-02")
 	for i, total := range []float64{10, 20, 30, 40, 50, 60} {
 		night := []float64{2, 4, 6, 8, 9, 10}[i]
 		spread = saveHours(spread, total, night, start.AddDate(0, 0, 7*i))
@@ -92,7 +92,7 @@ func TestRoadTestReadinessUsesCreditedHours(t *testing.T) {
 	if spreadCredit.TotalHours != 60 || spreadCredit.NightHours != 10 {
 		t.Fatalf("spread credit = %+v", spreadCredit)
 	}
-	if got := NewRoadTestReadiness(spreadCredit, mastered(DefaultRequirements(start))); !got.Ready {
+	if got := NewRoadTestReadiness(spreadCredit, reqs); !got.Ready {
 		t.Fatalf("spread readiness = %+v", got)
 	}
 }

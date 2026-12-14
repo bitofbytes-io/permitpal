@@ -50,12 +50,26 @@ templ WhatsLeft(dashboard model.Dashboard, outOfBand bool) {
 			}
 		</section>
 		<ul class="road-test-steps">
-			for _, step := range model.RoadTestSteps(dashboard.PermitHold) {
-				<li>
-					<strong>{ step.Title }</strong>
-					<span>{ step.Detail }</span>
-				</li>
-			}
+			<li>
+				<strong>Be at least 16</strong>
+				<span>The minimum age for a Level 2 license.</span>
+			</li>
+			<li>
+				<strong>6 months with no violations</strong>
+				<span>No moving, seat belt, or cell phone convictions.</span>
+			</li>
+			<li>
+				<strong>Proof of insurance</strong>
+				<span>Bring proof of liability insurance to the DMV.</span>
+			</li>
+			<li>
+				<strong>Schedule the road test</strong>
+				if hold := dashboard.PermitHold; hold.Ends != nil && hold.DaysLeft > 0 {
+					<span>The test date must be { model.DisplayDate(hold.Ends) } or later.</span>
+				} else {
+					<span>Book a road test appointment.</span>
+				}
+			</li>
 		</ul>
 	</section>
 }
