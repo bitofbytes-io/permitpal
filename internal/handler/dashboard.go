@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -135,7 +136,7 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 
 	slog.Info("profile updated", "total_hours", tracker.Profile.TotalHours, "night_hours", tracker.Profile.NightHours, "has_permit_issue_date", tracker.Profile.PermitIssueDate != nil, "has_road_test_date", tracker.Profile.RoadTestDate != nil)
 	dashboard := model.NewDashboard(driver, tracker.Profile, tracker.Requirements, recordedAt)
-	dashboard.Celebrations = model.NewMilestones(tracker.Profile, recordedAt)
+	dashboard.Celebrations = model.NewMilestones(dashboard.Milestones, recordedAt)
 	render(w, r, ui.ProfileUpdate(dashboard))
 }
 
@@ -176,17 +177,17 @@ func (h *DashboardHandler) UpdateRequirement(w http.ResponseWriter, r *http.Requ
 		middleware.ServerError(w, r, "Unable to load requirement", err)
 		return
 	}
-	existing, ok := model.RequirementByKey(tracker.Requirements, key)
-	if !ok {
+	index := slices.IndexFunc(tracker.Requirements, func(req model.Requirement) bool { return req.Key == key })
+	if index < 0 {
 		http.NotFound(w, r)
 		return
 	}
 
 	year, month, day := h.localNow().Date()
 	today := time.Date(year, month, day, 0, 0, 0, 0, h.loc)
-	existing = model.ApplyRequirementUpdate(existing, rating, ratedOn, notes, today)
+	change := model.ApplyRequirementUpdate(tracker.Requirements[index], rating, ratedOn, notes, today)
 
-	updated, err := h.store.UpdateRequirement(r.Context(), driver.ID, existing)
+	updated, err := h.store.UpdateRequirement(r.Context(), driver.ID, change)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			http.NotFound(w, r)
@@ -196,7 +197,7 @@ func (h *DashboardHandler) UpdateRequirement(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	slog.Info("requirement updated", "requirement", updated.Key, "status", updated.Rating, "has_rated_on", updated.RatedOn != nil)
-	tracker.Requirements = replaceRequirement(tracker.Requirements, updated)
+	tracker.Requirements[index] = updated
 	render(w, r, ui.RequirementUpdate(updated, h.dashboard(driver, tracker)))
 }
 
@@ -224,14 +225,4 @@ func decimalPlaces(value string) int {
 		return 0
 	}
 	return len(parts[1])
-}
-
-func replaceRequirement(requirements []model.Requirement, updated model.Requirement) []model.Requirement {
-	for i, req := range requirements {
-		if req.Key == updated.Key {
-			requirements[i] = updated
-			break
-		}
-	}
-	return requirements
 }

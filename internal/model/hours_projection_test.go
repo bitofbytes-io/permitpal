@@ -18,7 +18,7 @@ func TestWeeklyCapPushesFastEstimateBeyondMonthEnd(t *testing.T) {
 	}
 	// Replace opening with a full 60-hour same-week entry: only 10 are credited.
 	p = saveHours(Profile{PermitIssueDate: &start}, 60, 10, dateOn("2026-01-31"))
-	estimate := EstimateReadyDate(p, dateOn("2026-01-31"))
+	estimate := EstimateReadyDate(p, CreditHours(p), dateOn("2026-01-31"))
 	if estimate.WaitingOn != ConstraintWeeklyCap || estimate.Date == nil || !estimate.Date.After(dateOn("2026-02-28")) {
 		t.Fatalf("estimate=%+v", estimate)
 	}
@@ -31,14 +31,14 @@ func TestWeeklyCapPushesFastEstimateBeyondMonthEnd(t *testing.T) {
 func TestWeeklyCapMonthEndAndHoldFloor(t *testing.T) {
 	start := dateOn("2026-05-31")
 	p := saveHours(Profile{PermitIssueDate: &start}, 60, 10, dateOn("2027-02-27"))
-	estimate := EstimateReadyDate(p, dateOn("2027-02-27"))
+	estimate := EstimateReadyDate(p, CreditHours(p), dateOn("2027-02-27"))
 	if estimate.Date == nil || !estimate.Date.After(dateOn("2027-02-28")) || estimate.WaitingOn != ConstraintWeeklyCap {
 		t.Fatalf("estimate=%+v", estimate)
 	}
 	// A future hold wins when it is strictly later than capped hours completion.
 	start = dateOn("2027-02-01")
 	p.PermitIssueDate = &start
-	estimate = EstimateReadyDate(p, dateOn("2027-02-27"))
+	estimate = EstimateReadyDate(p, CreditHours(p), dateOn("2027-02-27"))
 	if DateValue(estimate.Date) != "2027-11-01" || estimate.WaitingOn != ConstraintPermitHold {
 		t.Fatalf("estimate=%+v", estimate)
 	}

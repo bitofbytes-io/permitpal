@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -46,7 +45,7 @@ func newTestApp(t *testing.T) *Server {
 	if _, err := store.UpdateProfile(context.Background(), caleb.ID, model.Profile{TotalHours: 56, NightHours: 8}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	return New(cfg, store, slog.Default())
+	return New(cfg, store)
 }
 
 func newCookieClient(t *testing.T) *http.Client {

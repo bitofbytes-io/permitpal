@@ -46,7 +46,7 @@ func run(ctx context.Context) error {
 	}
 	defer closeStore()
 
-	srv := server.New(cfg, store, logger).HTTPServer()
+	srv := server.New(cfg, store).HTTPServer()
 	// Bind the public port before the optional metrics listener, so a port
 	// collision disables metrics instead of stopping PermitPal.
 	listener, err := listen("tcp", srv.Addr)

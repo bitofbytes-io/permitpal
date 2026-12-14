@@ -179,16 +179,21 @@ func TestHourEntryMigrationPreservesLegacyAndReconcilesOldWriter(t *testing.T) {
 	at := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
 	p := tracker.Profile
 	p.TotalHours = 15
-	if _, err = store.UpdateProfile(ctx, driver.ID, p, at); err != nil {
+	saved, err := store.UpdateProfile(ctx, driver.ID, p, at)
+	if err != nil {
 		t.Fatal(err)
 	}
 	tracker, err = store.GetTracker(ctx, driver.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries := tracker.Profile.HourEntries
-	if len(entries) != 3 || !entries[1].RecordedOn.IsZero() || entries[2].RecordedOn.IsZero() {
-		t.Fatalf("entries=%+v", entries)
+	for _, entries := range [][]model.HourEntry{saved.HourEntries, tracker.Profile.HourEntries} {
+		if len(entries) != 3 || !entries[1].RecordedOn.IsZero() || entries[2].RecordedOn.IsZero() {
+			t.Fatalf("entries=%+v", entries)
+		}
+		if !entries[1].RecordedAt.Equal(at) || !entries[2].RecordedAt.Equal(at) {
+			t.Fatalf("wrong recording time: %+v", entries)
+		}
 	}
 	if c := model.CreditHours(tracker.Profile); c.TotalHours != 15 || c.UndatedTotal != 12 {
 		t.Fatal(c)

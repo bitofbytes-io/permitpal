@@ -38,7 +38,7 @@ var milestoneLines = []milestoneLine{
 // that later crosses it again re-dates it. Like the hour gauges, it counts
 // recorded totals, before the weekly credit cap.
 func Milestones(profile Profile) []Milestone {
-	entries := ReconciledHourEntries(profile)
+	entries := reconciledHourEntries(profile, time.Time{})
 	milestones := make([]Milestone, len(milestoneLines))
 	for i, line := range milestoneLines {
 		milestones[i] = Milestone{Key: line.key, Label: line.label}
@@ -65,16 +65,12 @@ func Milestones(profile Profile) []Milestone {
 	return milestones
 }
 
-// NewMilestones lists the badges the save made at instant at earned: those
-// crossed by a dated entry stamped with at; an undated opening balance never
-// counts, whatever its stamp. It reads only the profile the
-// repository returned, which was reconciled under the write lock, so a
-// concurrent save that crossed the line first earns the celebration and one
-// that added no entry does not. A badge lost to a correction and earned again
-// counts as new.
-func NewMilestones(saved Profile, at time.Time) []Milestone {
+// NewMilestones filters the saved dashboard's badges to dated crossings
+// stamped by this save. A concurrent save that crossed the line first
+// keeps the celebration, and undated opening balances never earn one.
+func NewMilestones(milestones []Milestone, at time.Time) []Milestone {
 	var earned []Milestone
-	for _, milestone := range Milestones(saved) {
+	for _, milestone := range milestones {
 		if milestone.Reached && milestone.On != nil && milestone.crossedAt.Equal(at) {
 			earned = append(earned, milestone)
 		}

@@ -29,7 +29,7 @@ func TestWeeklyCreditChartBucketsAtWeekBoundaries(t *testing.T) {
 	p = saveHours(p, 24, 5, sameWeekSunday) // Same week, now over the cap.
 	p = saveHours(p, 27, 6, nextMonday)     // Next Monday must not keep Sunday's hours.
 	credit := CreditHours(p)
-	chart := WeeklyCreditChart(credit, nextMonday, 12) // Window still contains Mar 2.
+	chart := WeeklyCreditChart(credit, nextMonday) // Window still contains Mar 2.
 	assertChartMatchesCredit(t, credit, chart)
 
 	sundayWeek := weekBar(t, chart, "2026-03-02")
@@ -55,7 +55,7 @@ func TestWeeklyCreditChartBucketsAtWeekBoundaries(t *testing.T) {
 	if endMonday.Weekday() != time.Monday || today.Weekday() != time.Sunday {
 		t.Fatalf("end=%s today=%s", endMonday, today)
 	}
-	edge := WeeklyCreditChart(credit, today, 12)
+	edge := WeeklyCreditChart(credit, today)
 	assertChartMatchesCredit(t, credit, edge)
 	if !edge.Weeks[0].Starts.Equal(dateOn("2026-03-09")) || !edge.Weeks[0].Capped || edge.Weeks[0].CreditedTotal != 10 {
 		t.Fatalf("first bar %+v", edge.Weeks[0])
@@ -71,14 +71,14 @@ func TestWeeklyCreditChartBucketsAtWeekBoundaries(t *testing.T) {
 	closingAt := time.Date(today.Year(), today.Month(), today.Day(), 23, 30, 0, 0, loc)
 	closing := saveHours(p, 29, 6, closingAt)
 	closedCredit := CreditHours(closing)
-	closed := WeeklyCreditChart(closedCredit, today, 12)
+	closed := WeeklyCreditChart(closedCredit, today)
 	assertChartMatchesCredit(t, closedCredit, closed)
 	if last := closed.Weeks[len(closed.Weeks)-1]; !last.Starts.Equal(endMonday) || last.LoggedTotal != 2 || last.Capped {
 		t.Fatalf("closing sunday %+v", last)
 	}
 	after := saveHours(closing, 33, 7, closingAt.Add(time.Hour))
 	afterCredit := CreditHours(after)
-	opened := WeeklyCreditChart(afterCredit, today, 12)
+	opened := WeeklyCreditChart(afterCredit, today)
 	assertChartMatchesCredit(t, afterCredit, opened)
 	if last := opened.Weeks[len(opened.Weeks)-1]; last.LoggedTotal != 2 || last.CreditedNight != 0 {
 		t.Fatalf("monday leaked into sunday week: %+v", last)
@@ -95,11 +95,11 @@ func TestWeeklyCreditChartBucketsAtWeekBoundaries(t *testing.T) {
 
 func TestWeeklyCreditChartCapFlagsOnlyHoursOverTheCap(t *testing.T) {
 	monday := dateOn("2026-03-09")
-	exact := weekBar(t, WeeklyCreditChart(CreditHours(saveHours(Profile{}, 10, 4, monday)), monday, 12), "2026-03-09")
+	exact := weekBar(t, WeeklyCreditChart(CreditHours(saveHours(Profile{}, 10, 4, monday)), monday), "2026-03-09")
 	if exact.Capped || exact.LoggedTotal != 10 || exact.CreditedTotal != 10 || exact.CreditedNight != 4 {
 		t.Fatalf("exact cap %+v", exact)
 	}
-	over := weekBar(t, WeeklyCreditChart(CreditHours(saveHours(Profile{}, 10.1, 4, monday)), monday, 12), "2026-03-09")
+	over := weekBar(t, WeeklyCreditChart(CreditHours(saveHours(Profile{}, 10.1, 4, monday)), monday), "2026-03-09")
 	if !over.Capped || over.CreditedTotal != 10 || hourTenths(over.LoggedTotal) != 101 || over.CreditedNight != 4 {
 		t.Fatalf("over cap %+v", over)
 	}
@@ -109,14 +109,14 @@ func TestWeeklyCreditChartIncludesUndatedOpeningInTotal(t *testing.T) {
 	monday := dateOn("2026-03-09")
 	p := saveHours(Profile{TotalHours: 4, NightHours: 1}, 20, 6, monday)
 	credit := CreditHours(p)
-	chart := WeeklyCreditChart(credit, monday, 12)
+	chart := WeeklyCreditChart(credit, monday)
 	assertChartMatchesCredit(t, credit, chart)
 	bar := weekBar(t, chart, "2026-03-09")
 	if chart.UndatedTotal != 4 || chart.UndatedNight != 1 || !bar.Capped || bar.LoggedTotal != 16 || bar.CreditedTotal != 10 || bar.CreditedNight != 5 {
 		t.Fatalf("chart %+v bar %+v", chart, bar)
 	}
 	legacy := CreditHours(Profile{TotalHours: 34.5, NightHours: 6})
-	legacyChart := WeeklyCreditChart(legacy, monday, 12)
+	legacyChart := WeeklyCreditChart(legacy, monday)
 	assertChartMatchesCredit(t, legacy, legacyChart)
 	if legacyChart.UndatedTotal != 34.5 || legacyChart.WindowTotal != 0 || legacyChart.Weeks[0].LoggedTotal != 0 {
 		t.Fatalf("legacy %+v", legacyChart)

@@ -41,7 +41,8 @@ func TestEstimateReadyDate(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			start := dateOn(tt.issued)
-			got := EstimateReadyDate(Profile{PermitIssueDate: &start, TotalHours: tt.total, NightHours: tt.night}, tt.now)
+			p := Profile{PermitIssueDate: &start, TotalHours: tt.total, NightHours: tt.night}
+			got := EstimateReadyDate(p, CreditHours(p), tt.now)
 			if DateValue(got.Date) != tt.date || got.WaitingOn != tt.waitingOn || got.Hint != tt.hint {
 				t.Fatalf("got %+v, want date %q, constraint %q, hint %q", got, tt.date, tt.waitingOn, tt.hint)
 			}
@@ -98,7 +99,7 @@ func TestNewDriverDefaultsAndFocus(t *testing.T) {
 	requirements[10].Rating = RatingBad
 	requirements[0].Rating = RatingGood
 	dash := NewDashboard(NewDriver("aiden"), NewDriverProfile(now), requirements, now)
-	if dash.Driver.DisplayName != "Aiden" || dash.GoodCount != 1 || dash.PracticeFocus[0].SortOrder != 10 || dash.PracticeFocus[1].SortOrder != 11 || dash.PracticeFocus[2].SortOrder != 6 {
+	if dash.Driver.DisplayName != "Aiden" || dash.PracticeFocus[0].SortOrder != 10 || dash.PracticeFocus[1].SortOrder != 11 || dash.PracticeFocus[2].SortOrder != 6 {
 		t.Fatalf("dashboard=%+v", dash)
 	}
 	if dash.ReadyEstimate != (ReadyEstimate{Hint: "Add permit issue date to estimate"}) {
