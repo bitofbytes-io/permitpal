@@ -205,7 +205,7 @@ func parseHours(value string, max float64) (float64, error) {
 	if value == "" {
 		return 0, nil
 	}
-	if strings.ContainsAny(value, "eE") || decimalPlaces(value) > 1 {
+	if strings.ContainsAny(value, "eEpP") || decimalPlaces(value) > 1 {
 		return 0, errors.New("invalid hours")
 	}
 	parsed, err := strconv.ParseFloat(value, 64)

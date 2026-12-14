@@ -20,6 +20,7 @@ func TestProfileValidation(t *testing.T) {
 			form url.Values
 			want string
 		}{
+			"hex-float-hours":    {profileForm("0x1p-4", "0", ""), "Total hours must be a number"},
 			"night-over-total":   {url.Values{"total_hours": {"4"}, "night_hours": {"4.5"}}, "Night hours cannot be more than total hours"},
 			"future-permit-date": {profileForm("4", "1", "2026-05-02"), "Permit issue date cannot be in the future"},
 		}
