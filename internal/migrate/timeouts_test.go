@@ -88,7 +88,7 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 			}
 			// Goose may initialize its version table while checking for pending
 			// work, but it must not record or execute a migration without the lock.
-			if versionTable != nil && len(appliedVersions(t, pool)) != 0 {
+			if versionTable != nil && len(testdb.AppliedVersions(t, pool)) != 0 {
 				t.Fatal("lock waiter recorded a migration before acquiring the lock")
 			}
 			var probeTable *string
@@ -102,7 +102,7 @@ func TestApplyLockWaitIsBounded(t *testing.T) {
 			if err := apply(context.Background(), pool, fsys, discard, lockID, startupLockRetries); err != nil {
 				t.Fatalf("retry after releasing lock: %v", err)
 			}
-			if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
+			if got := testdb.AppliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
 				t.Fatalf("versions = %v, want [1]", got)
 			}
 		})
@@ -173,7 +173,7 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 			if elapsed := time.Since(start); elapsed > 4*time.Second {
 				t.Fatalf("migration exceeded test budget: %v", elapsed)
 			}
-			if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
+			if got := testdb.AppliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
 				t.Fatalf("versions = %v, want [1]", got)
 			}
 			var columns int
@@ -195,7 +195,7 @@ func TestApplyInterruptedSQLRollsBackAndReleasesLock(t *testing.T) {
 			if err := apply(retryCtx, retryPool, pending, discard, lockID, startupLockRetries); err != nil {
 				t.Fatalf("retry after interruption: %v", err)
 			}
-			if got := appliedVersions(t, pool); len(got) != 2 || got[1] != 2 {
+			if got := testdb.AppliedVersions(t, pool); len(got) != 2 || got[1] != 2 {
 				t.Fatalf("retry versions = %v, want [1 2]", got)
 			}
 		})
@@ -256,9 +256,7 @@ func TestApplyWaitsForAdvisoryLock(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Apply did not finish after lock release")
 	}
-	if got := appliedVersions(t, pool); len(got) != embeddedCount(t) {
-		t.Fatalf("versions = %v, want all embedded versions", got)
-	}
+	testdb.RequireAllApplied(t, pool)
 }
 
 func TestApplyLockIDsAreIndependent(t *testing.T) {
@@ -273,7 +271,5 @@ func TestApplyLockIDsAreIndependent(t *testing.T) {
 	if err := apply(ctx, pool, migrations.Files, discard, other, startupLockRetries); err != nil {
 		t.Fatalf("apply under a different lock ID waited on another holder: %v", err)
 	}
-	if got := appliedVersions(t, pool); len(got) != embeddedCount(t) {
-		t.Fatalf("versions = %v, want all embedded versions", got)
-	}
+	testdb.RequireAllApplied(t, pool)
 }

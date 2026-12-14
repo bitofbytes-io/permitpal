@@ -2,15 +2,12 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -18,8 +15,7 @@ import (
 
 	"github.com/drywaters/permitpal/internal/model"
 	"github.com/drywaters/permitpal/internal/repository"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/drywaters/permitpal/internal/testdb"
 )
 
 // TestDashboardSaveFeedbackInBrowser drives the dashboard forms in Chromium
@@ -36,7 +32,7 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 		t.Run(backend, func(t *testing.T) {
 			app := newTestApp(t)
 			if backend == "postgres" {
-				app.store = browserPostgresStore(t)
+				app.store = repository.NewPostgresStore(testdb.NewWithLegacyData(t))
 			}
 			ts := httptest.NewServer(app.Router())
 			defer ts.Close()
@@ -69,69 +65,6 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 			}
 		})
 	}
-}
-
-// browserPostgresStore returns a PostgresStore in a new schema of the
-// disposable database named by PERMITPAL_TEST_DATABASE_URL, set up with the
-// repository's migrations and dropped after the test. It expects the
-// working directory to be the repository root.
-func browserPostgresStore(t *testing.T) repository.Store {
-	t.Helper()
-	databaseURL := os.Getenv("PERMITPAL_TEST_DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("PERMITPAL_TEST_DATABASE_URL is not set; skipping the PostgreSQL browser run")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	admin, err := pgxpool.New(ctx, databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(admin.Close)
-	var random [8]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		t.Fatal(err)
-	}
-	schema := fmt.Sprintf("permitpal_test_%x", random)
-	quotedSchema := pgx.Identifier{schema}.Sanitize()
-	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+quotedSchema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := admin.Exec(ctx, "DROP SCHEMA "+quotedSchema+" CASCADE"); err != nil {
-			t.Errorf("drop test schema: %v", err)
-		}
-	})
-	cfg, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	migrations, err := filepath.Glob("migrations/*.sql")
-	if err != nil || len(migrations) == 0 {
-		t.Fatalf("find migrations: %v", err)
-	}
-	for _, path := range migrations {
-		migration, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		up, _, found := strings.Cut(string(migration), "-- +goose Down")
-		if !found {
-			t.Fatalf("migration %s has no down boundary", path)
-		}
-		if _, err := pool.Exec(ctx, up); err != nil {
-			t.Fatalf("apply %s: %v", path, err)
-		}
-	}
-	return repository.NewPostgresStore(pool)
 }
 
 func TestDashboardScriptsCarryTheCSPNonce(t *testing.T) {
@@ -213,7 +146,7 @@ func TestCumulativeHourCeilingInBrowser(t *testing.T) {
 		t.Run(backend, func(t *testing.T) {
 			app := newTestApp(t)
 			if backend == "postgres" {
-				app.store = browserPostgresStore(t)
+				app.store = repository.NewPostgresStore(testdb.NewWithLegacyData(t))
 			}
 			now := time.Now().In(app.cfg.Location)
 			driver, err := app.store.EnsureDriver(t.Context(), "aiden", now)

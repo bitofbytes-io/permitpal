@@ -12,6 +12,7 @@ import (
 
 	"github.com/drywaters/permitpal/internal/metrics"
 	"github.com/drywaters/permitpal/internal/repository"
+	"github.com/drywaters/permitpal/internal/testdb"
 )
 
 func TestPublicRouterRecordsRoutePatternsAndLoginFailures(t *testing.T) {
@@ -58,12 +59,7 @@ func TestPublicRouterRecordsRoutePatternsAndLoginFailures(t *testing.T) {
 // TestPostgresPoolMetrics exports the pool of a real PostgresStore, when
 // PERMITPAL_TEST_DATABASE_URL names a disposable database.
 func TestPostgresPoolMetrics(t *testing.T) {
-	t.Chdir("../..") // browserPostgresStore reads ./migrations.
-	store := browserPostgresStore(t)
-	pg, ok := store.(*repository.PostgresStore)
-	if !ok {
-		t.Fatalf("store is %T, want *repository.PostgresStore", store)
-	}
+	pg := repository.NewPostgresStore(testdb.NewWithLegacyData(t))
 	if _, err := pg.EnsureDriver(t.Context(), "aiden", time.Now()); err != nil {
 		t.Fatal(err)
 	}

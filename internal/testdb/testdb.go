@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -57,12 +56,15 @@ func newEmpty(t *testing.T) (*pgxpool.Pool, string, string) {
 	if _, err := rand.Read(random[:]); err != nil {
 		t.Fatal(err)
 	}
-	schema := pgx.Identifier{fmt.Sprintf("permitpal_test_%x", random)}.Sanitize()
+	schemaName := fmt.Sprintf("permitpal_test_%x", random)
+	schema := pgx.Identifier{schemaName}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := admin.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
 			t.Errorf("drop test schema: %v", err)
 		}
 	})
@@ -70,7 +72,6 @@ func newEmpty(t *testing.T) (*pgxpool.Pool, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schemaName := strings.Trim(schema, `"`)
 	cfg.ConnConfig.RuntimeParams["search_path"] = schemaName
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

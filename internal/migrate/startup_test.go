@@ -164,14 +164,7 @@ func TestStartupMigratesVersion7AndServes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// The state the production database was in before BOB-310 shipped.
-	upTo7 := migrationFS(t, func(name string) bool { return name < "008" }, nil)
-	if err := applyIsolated(t, ctx, pool, upTo7); err != nil {
-		t.Fatalf("apply through 007: %v", err)
-	}
-	if got := appliedVersions(t, pool); len(got) != 7 {
-		t.Fatalf("versions = %v, want 1..7", got)
-	}
+	applyThroughVersion7(t, ctx, pool)
 
 	port := freePort(t)
 	childURL := childDatabaseURL(t, databaseURL, "permitpal_startup_serve_test")
@@ -217,10 +210,7 @@ func TestStartupMigratesVersion7AndServes(t *testing.T) {
 		}
 	}
 
-	got := appliedVersions(t, pool)
-	if len(got) != embeddedCount(t) || got[len(got)-1] != 8 {
-		t.Fatalf("versions after startup = %v, want 1..8", got)
-	}
+	testdb.RequireAllApplied(t, pool)
 	if !strings.Contains(output.String(), "008_road_test_date.sql") {
 		t.Fatalf("startup did not log migration 008: %s", output)
 	}
