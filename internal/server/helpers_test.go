@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -46,6 +47,21 @@ func newTestApp(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	return New(cfg, store, slog.Default())
+}
+
+func newCookieClient(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Jar: jar}
+}
+
+func signIn(t *testing.T, client *http.Client, baseURL, username string) string {
+	t.Helper()
+	form := url.Values{"username": {username}, "password": {"test-password"}}
+	return readBody(t, doPostForm(t, client, baseURL+"/login", form))
 }
 
 func doGet(t *testing.T, client *http.Client, url string) *http.Response {

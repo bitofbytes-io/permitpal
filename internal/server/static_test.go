@@ -13,17 +13,62 @@ func TestPageScriptsCarryTheCSPNonce(t *testing.T) {
 	ts := newTestServer(t)
 	defer ts.Close()
 	res := doGet(t, http.DefaultClient, ts.URL+"/login")
-	csp := res.Header.Get("Content-Security-Policy")
 	body := readBody(t, res)
+	// The username Tab handler and the Umami loader are the page's only scripts.
+	if inline := assertScriptNonces(t, res, body); inline != 2 || strings.Count(body, "<script") != 2 {
+		t.Fatalf("want only 2 inline scripts on the login page: %s", body)
+	}
+}
+
+func TestDashboardScriptsCarryTheCSPNonce(t *testing.T) {
+	ts := newTestServer(t)
+	defer ts.Close()
+	client := newCookieClient(t)
+	signIn(t, client, ts.URL, "aiden")
+	res := doGet(t, client, ts.URL+"/")
+	body := readBody(t, res)
+	assertScriptNonces(t, res, body)
+	if !strings.Contains(body, `<script src="/static/dashboard.js" defer></script>`) {
+		t.Fatalf("dashboard does not load /static/dashboard.js with defer: %s", body)
+	}
+	if strings.Contains(body, "htmx:confirm") {
+		t.Fatal("dashboard still inlines its save-queue script")
+	}
+}
+
+func assertScriptNonces(t *testing.T, res *http.Response, body string) int {
+	t.Helper()
+	csp := res.Header.Get("Content-Security-Policy")
 	_, rest, ok := strings.Cut(csp, "'nonce-")
 	nonce, _, _ := strings.Cut(rest, "'")
 	if !ok || nonce == "" {
 		t.Fatalf("CSP has no nonce: %q", csp)
 	}
-	// The username Tab handler and the Umami loader are the page's only scripts.
-	if got := strings.Count(body, "<script"); got != 2 || strings.Count(body, `<script nonce="`+nonce+`">`) != 2 {
-		t.Fatalf("want 2 inline scripts with nonce %q, got %d: %s", nonce, got, body)
+	// Scripts with a src must be same-origin; every inline script must carry
+	// this response's nonce.
+	scriptTag := regexp.MustCompile(`(?i)<script\b([^>]*)>`)
+	attr := regexp.MustCompile(`([a-zA-Z-]+)(?:="([^"]*)")?`)
+	inline := 0
+	for _, tag := range scriptTag.FindAllStringSubmatch(body, -1) {
+		attrs := map[string]string{}
+		for _, a := range attr.FindAllStringSubmatch(tag[1], -1) {
+			attrs[strings.ToLower(a[1])] = a[2]
+		}
+		if src, ok := attrs["src"]; ok {
+			if !strings.HasPrefix(src, "/") || strings.HasPrefix(src, "//") {
+				t.Fatalf("script %s does not load from this origin", tag[0])
+			}
+			continue
+		}
+		inline++
+		if attrs["nonce"] != nonce {
+			t.Fatalf("inline script %s does not carry nonce %q", tag[0], nonce)
+		}
 	}
+	if inline == 0 {
+		t.Fatal("page rendered no inline scripts to check")
+	}
+	return inline
 }
 
 func TestLoginPageLinksTheWebAppManifestAndIcons(t *testing.T) {
