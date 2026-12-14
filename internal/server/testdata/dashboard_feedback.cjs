@@ -105,11 +105,12 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await saveProgress();
       assert.deepEqual(await alerts(progress), []);
       for (const field of ["total_hours", "night_hours"]) {
-        await page.locator("#" + field).fill("1000");
-        assert.equal(await page.locator("#" + field).evaluate(el => el.checkValidity()), true);
-        await page.locator("#" + field).fill("1000.1");
-        assert.equal(await page.locator("#" + field).evaluate(el => el.checkValidity()), false);
-        await page.locator("#" + field).fill(field === "total_hours" ? "1000" : "21");
+        const input = page.locator("#" + field);
+        for (const [value, valid] of [[".5", true], ["1000", true], ["1000.0", true], ["1000.1", false], ["1.23", false]]) {
+          await input.fill(value);
+          assert.equal(await input.evaluate((el) => el.checkValidity()), valid, `${field} validity for ${value}`);
+        }
+        await input.fill(field === "total_hours" ? "1000" : "21");
       }
       await page.locator("#total_hours").fill("61");
       await page.locator("#night_hours").fill("21");
