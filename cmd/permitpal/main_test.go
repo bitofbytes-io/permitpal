@@ -75,7 +75,7 @@ func TestRunReturnsErrorWhenPortIsTaken(t *testing.T) {
 }
 
 func TestRunReturnsErrorWhenServerFails(t *testing.T) {
-	setDevEnv(t, freePort(t, ":0"), "off")
+	setDevEnv(t, "4600", "off")
 	acceptErr := errors.New("accept failed")
 	t.Cleanup(func() { listen = net.Listen })
 	listen = func(string, string) (net.Listener, error) { return failingListener{err: acceptErr}, nil }
