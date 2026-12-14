@@ -73,9 +73,21 @@ func TestLoadValidation(t *testing.T) {
 
 func TestLoadParsesSecureCookiesCaseInsensitively(t *testing.T) {
 	setDevelopmentEnv(t)
-	t.Setenv("SECURE_COOKIES", "TRUE")
-	if !mustLoad(t).SecureCookies {
-		t.Fatal("SecureCookies = false, want true")
+	t.Setenv("DATA_STORE", "memory")
+	for _, tt := range []struct {
+		env, value string
+		want       bool
+	}{
+		{"development", "TRUE", true},
+		{"production", "FALSE", false},
+	} {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Setenv("APP_ENV", tt.env)
+			t.Setenv("SECURE_COOKIES", tt.value)
+			if got := mustLoad(t).SecureCookies; got != tt.want {
+				t.Fatalf("SecureCookies = %t, want %t", got, tt.want)
+			}
+		})
 	}
 }
 
