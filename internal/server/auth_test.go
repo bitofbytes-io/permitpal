@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
@@ -45,25 +44,20 @@ func TestUnauthenticatedUserSeesLogin(t *testing.T) {
 func TestSeparateLoginsAndInvalidCredentials(t *testing.T) {
 	ts := newTestServer(t)
 	defer ts.Close()
-	client := ts.Client()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.Jar = jar
+	client := newCookieClient(t)
 	for _, username := range []string{"aiden", "missing"} {
 		body := readBody(t, doPostForm(t, client, ts.URL+"/login", url.Values{"username": {username}, "password": {"wrong"}}))
 		if !strings.Contains(body, "That username and password did not match.") || !strings.Contains(body, `value="`+username+`"`) {
 			t.Fatal("invalid credentials should retain username and show neutral error")
 		}
 	}
-	body := readBody(t, doPostForm(t, client, ts.URL+"/login", url.Values{"username": {" AIDEN "}, "password": {"test-password"}}))
+	body := signIn(t, client, ts.URL, " AIDEN ")
 	if !strings.Contains(body, "Welcome back, Aiden!") || !strings.Contains(body, "0.0 total hours") || strings.Count(body, `class="row-number"`) != 17 {
 		t.Fatal("Aiden should have a fresh 17-skill tracker")
 	}
 	closeBody(t, doPostForm(t, client, ts.URL+"/profile", url.Values{"total_hours": {"20"}, "night_hours": {"2"}}))
 	closeBody(t, doPostForm(t, client, ts.URL+"/logout", nil))
-	body = readBody(t, doPostForm(t, client, ts.URL+"/login", url.Values{"username": {"caleb"}, "password": {"test-password"}}))
+	body = signIn(t, client, ts.URL, "caleb")
 	if !strings.Contains(body, "Welcome back, Caleb!") || !strings.Contains(body, "56.0 total hours") || !strings.Contains(body, "8.0 night hours") {
 		t.Fatal("Caleb lost existing progress")
 	}
@@ -151,13 +145,8 @@ func TestLoginRateLimits(t *testing.T) {
 func TestRouterRejectsCrossOriginPosts(t *testing.T) {
 	ts := newTestServer(t)
 	defer ts.Close()
-	client := ts.Client()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.Jar = jar
-	closeBody(t, doPostForm(t, client, ts.URL+"/login", url.Values{"username": {"caleb"}, "password": {"test-password"}}))
+	client := newCookieClient(t)
+	signIn(t, client, ts.URL, "caleb")
 
 	forms := map[string]url.Values{
 		"/login":                    {"username": {"aiden"}, "password": {"test-password"}},
@@ -234,21 +223,13 @@ func TestRouterAllowsSameOriginPosts(t *testing.T) {
 func TestLogoutEndsSessionsOnEveryDevice(t *testing.T) {
 	ts := newTestServer(t)
 	defer ts.Close()
-	signIn := func() *http.Client {
-		t.Helper()
-		jar, err := cookiejar.New(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		client := &http.Client{Jar: jar}
-		closeBody(t, doPostForm(t, client, ts.URL+"/login", url.Values{"username": {"caleb"}, "password": {"test-password"}}))
-		return client
-	}
 	signedIn := func(client *http.Client) bool {
 		t.Helper()
 		return strings.Contains(readBody(t, doGet(t, client, ts.URL+"/")), "Welcome back, Caleb!")
 	}
-	phone, laptop := signIn(), signIn()
+	phone, laptop := newCookieClient(t), newCookieClient(t)
+	signIn(t, phone, ts.URL, "caleb")
+	signIn(t, laptop, ts.URL, "caleb")
 	// Keep the laptop's cookie: the browser drops it once the server clears it.
 	laptopURL, _ := url.Parse(ts.URL)
 	laptopCookies := laptop.Jar.Cookies(laptopURL)
@@ -259,13 +240,14 @@ func TestLogoutEndsSessionsOnEveryDevice(t *testing.T) {
 	if signedIn(phone) || signedIn(laptop) {
 		t.Fatal("logout left a device signed in")
 	}
-	again := signIn()
+	again := newCookieClient(t)
+	signIn(t, again, ts.URL, "caleb")
 	if !signedIn(again) {
 		t.Fatal("signing in after logout failed")
 	}
-	replay, _ := cookiejar.New(nil)
-	replay.SetCookies(laptopURL, laptopCookies)
-	if signedIn(&http.Client{Jar: replay}) {
+	replay := newCookieClient(t)
+	replay.Jar.SetCookies(laptopURL, laptopCookies)
+	if signedIn(replay) {
 		t.Fatal("a cookie from before the logout still works")
 	}
 	if !signedIn(again) {

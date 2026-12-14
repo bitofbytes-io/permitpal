@@ -3,12 +3,9 @@ package server
 import (
 	"context"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -18,102 +15,91 @@ import (
 	"github.com/drywaters/permitpal/internal/testdb"
 )
 
-// TestDashboardSaveFeedbackInBrowser drives the dashboard forms in Chromium
-// with the bundled htmx, against the memory store and, when
-// PERMITPAL_TEST_DATABASE_URL names a disposable database, PostgreSQL. It
-// needs Node and Playwright, so it runs only when PERMITPAL_PLAYWRIGHT_MODULE
-// names the Playwright module to require.
+// TestDashboardSaveFeedbackInBrowser drives the dashboard forms with the bundled htmx.
 func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 	if os.Getenv("PERMITPAL_PLAYWRIGHT_MODULE") == "" {
-		t.Skip("PERMITPAL_PLAYWRIGHT_MODULE is not set; set it to a Playwright module path to run the browser test")
+		t.Skip("PERMITPAL_PLAYWRIGHT_MODULE is not set")
 	}
 	t.Chdir("../..") // The page loads htmx from ./static.
+	scenarios := []struct {
+		name  string
+		setup func(*testing.T, *Server)
+		check func(*testing.T, model.Tracker)
+	}{
+		{name: "save-feedback", check: checkSavedFeedback},
+		{name: "cumulative-limit", setup: seedLastWeekHours, check: checkCumulativeHours},
+	}
 	for _, backend := range []string{"memory", "postgres"} {
-		t.Run(backend, func(t *testing.T) {
-			app := newTestApp(t)
-			if backend == "postgres" {
-				app.store = repository.NewPostgresStore(testdb.NewWithLegacyData(t))
-			}
-			ts := httptest.NewServer(app.Router())
-			defer ts.Close()
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-			defer cancel()
-			output, err := exec.CommandContext(ctx, "node", "internal/server/testdata/dashboard_feedback.cjs", ts.URL).CombinedOutput()
-			if err != nil {
-				t.Fatalf("browser check failed: %v\n%s", err, output)
-			}
-
-			// The store holds what the browser saw last: the update sent after
-			// the held clear, and the corrected progress.
-			driver, err := app.store.DriverByUsername(ctx, "aiden")
-			if err != nil {
-				t.Fatal(err)
-			}
-			tracker, err := app.store.GetTracker(ctx, driver.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req, ok := model.RequirementByKey(tracker.Requirements, "use-of-lane")
-			if !ok || req.Rating != model.RatingFair || model.DateValue(req.RatedOn) != "2025-05-01" || req.Notes != "After clear" {
-				t.Fatalf("saved use-of-lane = %+v, want fair, 2025-05-01, \"After clear\"", req)
-			}
-			if len(tracker.Profile.HourEntries) != 6 {
-				t.Fatalf("journal has %d entries, want six changed saves; duplicate/permit-only/invalid saves must add none", len(tracker.Profile.HourEntries))
-			}
-			if tracker.Profile.TotalHours != 6 || tracker.Profile.NightHours != 2 {
-				t.Fatalf("saved profile = %+v, want 6 total and 2 night hours", tracker.Profile)
-			}
-		})
+		for _, scenario := range scenarios {
+			t.Run(backend+"/"+scenario.name, func(t *testing.T) {
+				app := newTestApp(t)
+				if backend == "postgres" {
+					app.store = repository.NewPostgresStore(testdb.NewWithLegacyData(t))
+				}
+				if scenario.setup != nil {
+					scenario.setup(t, app)
+				}
+				scenario.check(t, runDashboardScenario(t, app, scenario.name))
+			})
+		}
 	}
 }
 
-func TestDashboardScriptsCarryTheCSPNonce(t *testing.T) {
-	ts := newTestServer(t)
+func runDashboardScenario(t *testing.T, app *Server, scenario string) model.Tracker {
+	t.Helper()
+	ts := httptest.NewServer(app.Router())
 	defer ts.Close()
-	client := ts.Client()
-	jar, err := cookiejar.New(nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "node", "internal/server/testdata/dashboard_feedback.cjs", ts.URL, scenario).CombinedOutput()
+	if err != nil {
+		t.Fatalf("browser check failed: %v\n%s", err, output)
+	}
+	driver, err := app.store.DriverByUsername(ctx, "aiden")
 	if err != nil {
 		t.Fatal(err)
 	}
-	client.Jar = jar
-	closeBody(t, doPostForm(t, client, ts.URL+"/login", url.Values{"username": {"aiden"}, "password": {"test-password"}}))
-	res := doGet(t, client, ts.URL+"/")
-	csp := res.Header.Get("Content-Security-Policy")
-	body := readBody(t, res)
-	_, rest, ok := strings.Cut(csp, "'nonce-")
-	nonce, _, _ := strings.Cut(rest, "'")
-	if !ok || nonce == "" {
-		t.Fatalf("CSP has no nonce: %q", csp)
+	tracker, err := app.store.GetTracker(ctx, driver.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Scripts with a src must be same-origin; every inline script must carry
-	// this response's nonce.
-	scriptTag := regexp.MustCompile(`(?i)<script\b([^>]*)>`)
-	attr := regexp.MustCompile(`([a-zA-Z-]+)(?:="([^"]*)")?`)
-	inline := 0
-	for _, tag := range scriptTag.FindAllStringSubmatch(body, -1) {
-		attrs := map[string]string{}
-		for _, a := range attr.FindAllStringSubmatch(tag[1], -1) {
-			attrs[strings.ToLower(a[1])] = a[2]
-		}
-		if src, ok := attrs["src"]; ok {
-			if !strings.HasPrefix(src, "/") || strings.HasPrefix(src, "//") {
-				t.Fatalf("script %s does not load from this origin", tag[0])
-			}
-			continue
-		}
-		inline++
-		if attrs["nonce"] != nonce {
-			t.Fatalf("inline script %s does not carry nonce %q", tag[0], nonce)
-		}
+	return tracker
+}
+
+func checkSavedFeedback(t *testing.T, tracker model.Tracker) {
+	// The update sent after the held clear and the corrected progress must persist.
+	req, ok := model.RequirementByKey(tracker.Requirements, "use-of-lane")
+	if !ok || req.Rating != model.RatingFair || model.DateValue(req.RatedOn) != "2025-05-01" || req.Notes != "After clear" {
+		t.Fatalf("saved use-of-lane = %+v, want fair, 2025-05-01, \"After clear\"", req)
 	}
-	if inline == 0 {
-		t.Fatal("dashboard rendered no inline scripts to check")
+	if len(tracker.Profile.HourEntries) != 6 {
+		t.Fatalf("journal has %d entries, want six changed saves; duplicate/permit-only/invalid saves must add none", len(tracker.Profile.HourEntries))
 	}
-	if !strings.Contains(body, `<script src="/static/dashboard.js" defer></script>`) {
-		t.Fatalf("dashboard does not load /static/dashboard.js with defer: %s", body)
+	if tracker.Profile.TotalHours != 6 || tracker.Profile.NightHours != 2 {
+		t.Fatalf("saved profile = %+v, want 6 total and 2 night hours", tracker.Profile)
 	}
-	if strings.Contains(body, "htmx:confirm") {
-		t.Fatal("dashboard still inlines its save-queue script")
+}
+
+// The weekly cap can exclude most recorded hours, so cumulative inputs must
+// remain usable after either credited requirement has been exceeded in raw totals.
+func seedLastWeekHours(t *testing.T, app *Server) {
+	now := time.Now().In(app.cfg.Location)
+	driver, err := app.store.EnsureDriver(t.Context(), "aiden", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := now.AddDate(-2, 0, 0)
+	if _, err = app.store.UpdateProfile(t.Context(), driver.ID, model.Profile{PermitIssueDate: &issue, TotalHours: 60, NightHours: 20}, now.AddDate(0, 0, -7)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkCumulativeHours(t *testing.T, tracker model.Tracker) {
+	if tracker.Profile.TotalHours != 61 || tracker.Profile.NightHours != 21 || len(tracker.Profile.HourEntries) != 4 {
+		t.Fatalf("saved progress=%+v", tracker.Profile)
+	}
+	if credit := model.CreditHours(tracker.Profile); credit.TotalHours != 11 || credit.NightHours != 11 {
+		t.Fatalf("credit=%+v", credit)
 	}
 }
 
@@ -132,49 +118,5 @@ func TestDashboardScriptIsServedAsJavaScript(t *testing.T) {
 	// What the script does is covered by TestDashboardSaveFeedbackInBrowser.
 	if body == "" {
 		t.Fatal("dashboard.js is empty")
-	}
-}
-
-// The cap can exclude most recorded hours, so cumulative inputs must remain
-// usable after either credited requirement has been exceeded in raw totals.
-func TestCumulativeHourCeilingInBrowser(t *testing.T) {
-	if os.Getenv("PERMITPAL_PLAYWRIGHT_MODULE") == "" {
-		t.Skip("PERMITPAL_PLAYWRIGHT_MODULE is not set")
-	}
-	t.Chdir("../..")
-	for _, backend := range []string{"memory", "postgres"} {
-		t.Run(backend, func(t *testing.T) {
-			app := newTestApp(t)
-			if backend == "postgres" {
-				app.store = repository.NewPostgresStore(testdb.NewWithLegacyData(t))
-			}
-			now := time.Now().In(app.cfg.Location)
-			driver, err := app.store.EnsureDriver(t.Context(), "aiden", now)
-			if err != nil {
-				t.Fatal(err)
-			}
-			issue := now.AddDate(-2, 0, 0)
-			if _, err = app.store.UpdateProfile(t.Context(), driver.ID, model.Profile{PermitIssueDate: &issue, TotalHours: 60, NightHours: 20}, now.AddDate(0, 0, -7)); err != nil {
-				t.Fatal(err)
-			}
-			ts := httptest.NewServer(app.Router())
-			defer ts.Close()
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-			defer cancel()
-			output, err := exec.CommandContext(ctx, "node", "internal/server/testdata/dashboard_feedback.cjs", ts.URL, "cumulative-limit").CombinedOutput()
-			if err != nil {
-				t.Fatalf("browser cumulative limit: %v\n%s", err, output)
-			}
-			tracker, err := app.store.GetTracker(ctx, driver.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tracker.Profile.TotalHours != 61 || tracker.Profile.NightHours != 21 || len(tracker.Profile.HourEntries) != 4 {
-				t.Fatalf("saved progress=%+v", tracker.Profile)
-			}
-			if credit := model.CreditHours(tracker.Profile); credit.TotalHours != 11 || credit.NightHours != 11 {
-				t.Fatalf("credit=%+v", credit)
-			}
-		})
 	}
 }

@@ -1,11 +1,11 @@
 // Drives the dashboard's htmx forms in Chromium and checks the save feedback
 // each form shows. TestDashboardSaveFeedbackInBrowser runs it with the server
-// URL as its argument and the Playwright module path in
+// URL and scenario name as arguments and the Playwright module path in
 // PERMITPAL_PLAYWRIGHT_MODULE.
 const assert = require("node:assert/strict");
 const { chromium } = require(process.env.PERMITPAL_PLAYWRIGHT_MODULE);
 
-const baseURL = process.argv[2];
+const [, , baseURL, scenario = "save-feedback"] = process.argv;
 
 // countRequests counts sent requests in window.sent as they are sent, and
 // finished ones in window.loaded, a task after every load listener the page
@@ -44,6 +44,18 @@ async function until(check) {
   }
 }
 
+async function captureScreenshots(page, suffix = "") {
+  const dir = process.env.PERMITPAL_BROWSER_SCREENSHOT_DIR;
+  if (!dir) return;
+  const prefix = dir + "/" + new URL(baseURL).port + suffix;
+  const desktop = page.viewportSize();
+  await page.screenshot({ path: prefix + "-desktop.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: prefix + "-mobile.png", fullPage: true });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "mobile page overflows");
+  await page.setViewportSize(desktop);
+}
+
 // Only visible alerts and statuses count: hidden ones are not feedback.
 const alerts = (scope) => scope.getByRole("alert").allInnerTexts();
 const statuses = (scope) => scope.getByRole("status").allInnerTexts();
@@ -75,7 +87,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     const panel = page.locator("#progress-panel");
     const saveProgress = () => settle(page, () => progress.getByRole("button", { name: "Save progress" }).click());
 
-    if (process.argv[3] === "cumulative-limit") {
+    if (scenario === "cumulative-limit") {
       // The server fixture recorded 60 total/20 night last week. Only 10 of
       // each was credited; this week's new hours must remain recordable.
       const credit = panel.getByLabel("Weekly credited hours");
@@ -88,14 +100,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.match(await credit.innerText(), /11.0 total, including 11.0 night/);
       await saveProgress(); // An unchanged next-week submit earns nothing.
       assert.match(await credit.innerText(), /11.0 total, including 11.0 night/);
-      if (process.env.PERMITPAL_BROWSER_SCREENSHOT_DIR) {
-        const prefix = process.env.PERMITPAL_BROWSER_SCREENSHOT_DIR + "/" + new URL(baseURL).port;
-        await page.screenshot({path: prefix + "-cumulative-desktop.png", fullPage: true});
-        await page.setViewportSize({width: 390, height: 844});
-        await page.screenshot({path: prefix + "-cumulative-mobile.png", fullPage: true});
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-        await page.setViewportSize({width: 1280, height: 720});
-      }
+      await captureScreenshots(page, "-cumulative");
       await page.locator("#total_hours").fill("1000");
       await saveProgress();
       assert.deepEqual(await alerts(progress), []);
@@ -118,6 +123,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       return;
     }
 
+    assert.equal(scenario, "save-feedback");
     await page.locator("#total_hours").fill("4");
     await page.locator("#night_hours").fill("1");
     await saveProgress();
@@ -492,14 +498,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.match(await panel.innerText(), /The entry date is the save date, not the actual drive date/);
       if (total > 10) {
         assert.match(await panel.innerText(), /Waiting on 10-hour weekly cap/);
-        if (process.env.PERMITPAL_BROWSER_SCREENSHOT_DIR && total === 15) {
-          const prefix = process.env.PERMITPAL_BROWSER_SCREENSHOT_DIR + "/" + new URL(baseURL).port;
-          await page.screenshot({path: prefix + "-desktop.png", fullPage: true});
-          await page.setViewportSize({width: 390, height: 844});
-          await page.screenshot({path: prefix + "-mobile.png", fullPage: true});
-          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "mobile page overflows");
-          await page.setViewportSize({width: 1280, height: 720});
-        }
+        if (total === 15) await captureScreenshots(page);
       }
     }
     await page.reload();

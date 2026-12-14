@@ -176,7 +176,7 @@ make build
 
 `make check-js` runs `node --check` over `static/*.js`, so a syntax error in the dashboard script fails CI; it needs only Node, which is preinstalled on the CI runner. The dashboard's behaviour lives in `static/dashboard.js` (loaded with `defer` after htmx), not in templ; keep server-provided values in `data-` attributes rather than interpolating them into the script.
 
-CI also runs the dashboard feedback browser test in Chromium against both memory and Postgres stores. To run the same test locally with Node 24, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database, then run from the repository root:
+CI runs both dashboard scenarios (`save-feedback` and `cumulative-limit`) in Chromium against memory and Postgres. To run all four subtests locally with Node 24–26, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database, then run from the repository root:
 
 ```bash
 npm ci --prefix test-support/browser

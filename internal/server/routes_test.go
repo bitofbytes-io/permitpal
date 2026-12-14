@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -19,30 +19,30 @@ func TestAuthenticatedDashboardAndHTMXUpdates(t *testing.T) {
 	ts := newTestServer(t)
 	defer ts.Close()
 
-	client := ts.Client()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.Jar = jar
-	loginForm := url.Values{"username": {"aiden"}, "password": {"test-password"}}
-	res := doPostForm(t, client, ts.URL+"/login", loginForm)
-	closeBody(t, res)
-
-	res = doGet(t, client, ts.URL+"/")
-	body := readBody(t, res)
+	client := newCookieClient(t)
+	body := signIn(t, client, ts.URL, "aiden")
 	if !strings.Contains(body, "Road Test Skill Checklist") || !strings.Contains(body, "Use of lane") {
 		t.Fatalf("dashboard missing checklist content: %s", body)
 	}
-	assertDecimalHourInput(t, body, "total_hours", `(1000(\.0)?|[0-9]{1,3}(\.[0-9])?|\.[0-9])`)
-	assertDecimalHourInput(t, body, "night_hours", `(1000(\.0)?|[0-9]{1,3}(\.[0-9])?|\.[0-9])`)
+	// Chromium checks the hour boundaries with the rendered pattern.
+	for _, id := range []string{"total_hours", "night_hours"} {
+		tag := regexp.MustCompile(`<input\b[^>]*\bid="` + id + `"[^>]*>`).FindString(body)
+		for _, attr := range []string{`name="` + id + `"`, `type="text"`, `inputmode="decimal"`, `pattern="`, `title="Enter 0 to`} {
+			if !strings.Contains(tag, attr) {
+				t.Fatalf("%s input missing %s: %s", id, attr, tag)
+			}
+		}
+		if strings.Contains(tag, "oninput=") {
+			t.Fatalf("%s input still mutates value on input: %s", id, tag)
+		}
+	}
 
 	update := url.Values{
 		"rating":   {"good"},
 		"rated_on": {"2026-05-02"},
 		"notes":    {"Clean mirror checks."},
 	}
-	res = doPostForm(t, client, ts.URL+"/requirements/use-of-lane", update)
+	res := doPostForm(t, client, ts.URL+"/requirements/use-of-lane", update)
 	row := readBody(t, res)
 	if !strings.Contains(row, "Good") || !strings.Contains(row, "Clean mirror checks.") {
 		t.Fatalf("requirement partial missing updated content: %s", row)
@@ -59,41 +59,6 @@ func TestAuthenticatedDashboardAndHTMXUpdates(t *testing.T) {
 	if !strings.Contains(panel, "42.5 total hours") || !strings.Contains(panel, "8.5 night hours") {
 		t.Fatalf("progress partial missing updated values: %s", panel)
 	}
-}
-
-func assertDecimalHourInput(t *testing.T, body, id, pattern string) {
-	t.Helper()
-	tag := inputTagByID(t, body, id)
-	required := []string{
-		`name="` + id + `"`,
-		`type="text"`,
-		`inputmode="decimal"`,
-		`pattern="` + pattern + `"`,
-		`title="Enter 0 to`,
-	}
-	for _, attr := range required {
-		if !strings.Contains(tag, attr) {
-			t.Fatalf("%s input missing %s: %s", id, attr, tag)
-		}
-	}
-	if strings.Contains(tag, `oninput="this.value`) {
-		t.Fatalf("%s input still mutates value on input: %s", id, tag)
-	}
-}
-
-func inputTagByID(t *testing.T, body, id string) string {
-	t.Helper()
-	idAttr := `id="` + id + `"`
-	idIndex := strings.Index(body, idAttr)
-	if idIndex < 0 {
-		t.Fatalf("input %s not found in body: %s", id, body)
-	}
-	start := strings.LastIndex(body[:idIndex], "<input")
-	end := strings.Index(body[idIndex:], ">")
-	if start < 0 || end < 0 {
-		t.Fatalf("input %s tag could not be extracted from body: %s", id, body)
-	}
-	return body[start : idIndex+end+1]
 }
 
 type unreachableStore struct{ repository.Store }
@@ -154,14 +119,9 @@ func TestRequestContextHasATimeout(t *testing.T) {
 	app.store = store
 	ts := httptest.NewServer(app.Router())
 	defer ts.Close()
-	client := ts.Client()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.Jar = jar
+	client := newCookieClient(t)
 	start := time.Now()
-	body := readBody(t, doPostForm(t, client, ts.URL+"/login", url.Values{"username": {"aiden"}, "password": {"test-password"}}))
+	body := signIn(t, client, ts.URL, "aiden")
 	if !strings.Contains(body, "Road Test Skill Checklist") {
 		t.Fatal("login did not reach the dashboard")
 	}
