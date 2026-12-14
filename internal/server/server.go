@@ -1,7 +1,6 @@
 package server
 
 import (
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -29,13 +28,12 @@ const (
 )
 
 type Server struct {
-	cfg    *config.Config
-	store  repository.Store
-	logger *slog.Logger
+	cfg   *config.Config
+	store repository.Store
 }
 
-func New(cfg *config.Config, store repository.Store, logger *slog.Logger) *Server {
-	return &Server{cfg: cfg, store: store, logger: logger}
+func New(cfg *config.Config, store repository.Store) *Server {
+	return &Server{cfg: cfg, store: store}
 }
 
 // HTTPServer returns the listener configuration with every timeout set.

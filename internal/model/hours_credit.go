@@ -27,7 +27,7 @@ type HourCredit struct {
 // Each ISO Monday–Sunday week grants at most 10 total hours, choosing night
 // hours first so credited night is always a subset of credited total.
 func CreditHours(profile Profile) HourCredit {
-	entries := ReconciledHourEntries(profile)
+	entries := reconciledHourEntries(profile, time.Time{})
 	if len(entries) == 0 { // Old profiles supplied without a journal remain unverified.
 		return HourCredit{TotalHours: profile.TotalHours, NightHours: profile.NightHours, UndatedTotal: profile.TotalHours, UndatedNight: profile.NightHours}
 	}
@@ -131,55 +131,41 @@ type WeekCreditChart struct {
 	TotalHours, NightHours     float64
 }
 
-// WeeklyCreditChart places credited and logged hours into the last `weeks`
-// ISO weeks ending at today. A Sunday stays in the week that began the
-// previous Monday, so a Sunday night and the following Monday land in
-// adjacent bars. Hours outside the window stay in Earlier or Later and still
-// count toward the dashboard totals.
-func WeeklyCreditChart(credit HourCredit, today time.Time, weeks int) WeekCreditChart {
-	if weeks < 1 {
-		weeks = ChartWeeks
-	}
+// WeeklyCreditChart shows the last ChartWeeks ISO weeks through today.
+// Hours outside the window still count toward the dashboard totals.
+func WeeklyCreditChart(credit HourCredit, today time.Time) WeekCreditChart {
 	end := isoWeekStart(today)
-	start := end.AddDate(0, 0, -7*(weeks-1))
-	byWeek := make(map[time.Time]WeeklyHours, len(credit.Weeks))
-	for _, week := range credit.Weeks {
-		byWeek[week.Starts] = week
-	}
+	start := end.AddDate(0, 0, -7*(ChartWeeks-1))
 	chart := WeekCreditChart{
-		Weeks:        make([]WeekCreditBar, 0, weeks),
+		Weeks:        make([]WeekCreditBar, ChartWeeks),
 		UndatedTotal: credit.UndatedTotal,
 		UndatedNight: credit.UndatedNight,
 		TotalHours:   credit.TotalHours,
 		NightHours:   credit.NightHours,
 	}
-	inWindow := make(map[time.Time]bool, weeks)
-	for i := 0; i < weeks; i++ {
-		day := start.AddDate(0, 0, 7*i)
-		inWindow[day] = true
-		bar := WeekCreditBar{Starts: day}
-		if week, ok := byWeek[day]; ok {
+	for i := range chart.Weeks {
+		chart.Weeks[i].Starts = start.AddDate(0, 0, 7*i)
+	}
+	for _, week := range credit.Weeks {
+		switch {
+		case week.Starts.Before(start):
+			chart.EarlierTotal += week.TotalHours
+			chart.EarlierNight += week.NightHours
+		case week.Starts.After(end):
+			chart.LaterTotal += week.TotalHours
+			chart.LaterNight += week.NightHours
+		default:
+			// ISO week starts are UTC midnights, exactly seven days apart.
+			index := week.Starts.Sub(start) / (7 * 24 * time.Hour)
+			bar := &chart.Weeks[index]
 			bar.LoggedTotal = week.RawTotal
 			bar.LoggedNight = week.RawNight
 			bar.CreditedTotal = week.TotalHours
 			bar.CreditedNight = week.NightHours
 			bar.Capped = hourTenths(week.RawTotal) > WeeklyHourCap*10
+			chart.WindowTotal += week.TotalHours
+			chart.WindowNight += week.NightHours
 		}
-		chart.WindowTotal += bar.CreditedTotal
-		chart.WindowNight += bar.CreditedNight
-		chart.Weeks = append(chart.Weeks, bar)
-	}
-	for _, week := range credit.Weeks {
-		if inWindow[week.Starts] {
-			continue
-		}
-		if week.Starts.Before(start) {
-			chart.EarlierTotal += week.TotalHours
-			chart.EarlierNight += week.NightHours
-			continue
-		}
-		chart.LaterTotal += week.TotalHours
-		chart.LaterNight += week.NightHours
 	}
 	return chart
 }

@@ -61,19 +61,23 @@ func (s *PostgresStore) UpdateProfile(ctx context.Context, driverID int64, profi
 	if err != nil {
 		return model.Profile{}, err
 	}
-	reconciled := model.ReconciledHourEntries(previous)
-	for _, entry := range reconciled[len(previous.HourEntries):] {
-		if _, err = tx.Exec(ctx, `insert into hour_entries (driver_id,recorded_at,recorded_on,total_tenths,night_tenths) values ($1,$2,null,$3,$4)`, driverID, recordedAt, entry.TotalTenths, entry.NightTenths); err != nil {
-			return model.Profile{}, err
+	profile.HourEntries = model.AppendHourEntry(previous, profile, recordedAt)
+	if added := profile.HourEntries[len(previous.HourEntries):]; len(added) > 0 {
+		dates := make([]*time.Time, len(added))
+		totals, nights := make([]int, len(added)), make([]int, len(added))
+		for i, entry := range added {
+			if !entry.RecordedOn.IsZero() {
+				dates[i] = &entry.RecordedOn
+			}
+			totals[i], nights[i] = entry.TotalTenths, entry.NightTenths
 		}
-	}
-	previous.HourEntries = reconciled
-
-	if previous.TotalHours != profile.TotalHours || previous.NightHours != profile.NightHours {
-		entry := model.AppendHourEntry(previous, profile, recordedAt)
-		// Migration 007 already captured any legacy opening balance.
-		last := entry[len(entry)-1]
-		if _, err = tx.Exec(ctx, `insert into hour_entries (driver_id,recorded_at,recorded_on,total_tenths,night_tenths) values ($1,$2,$3,$4,$5)`, driverID, last.RecordedAt, last.RecordedOn, last.TotalTenths, last.NightTenths); err != nil {
+		// Journal replay follows id order, so insert any reconciliation first.
+		_, err = tx.Exec(ctx, `
+			insert into hour_entries (driver_id, recorded_at, recorded_on, total_tenths, night_tenths)
+			select $1, $2, recorded_on, total, night
+			from unnest($3::date[], $4::int[], $5::int[]) with ordinality as e(recorded_on, total, night, seq)
+			order by seq`, driverID, recordedAt, dates, totals, nights)
+		if err != nil {
 			return model.Profile{}, err
 		}
 	}
@@ -87,7 +91,6 @@ func (s *PostgresStore) UpdateProfile(ctx context.Context, driverID int64, profi
 	if err != nil {
 		return model.Profile{}, err
 	}
-	profile.HourEntries = model.AppendHourEntry(previous, profile, recordedAt)
 	if err = tx.Commit(ctx); err != nil {
 		return model.Profile{}, err
 	}

@@ -17,7 +17,6 @@ type Dashboard struct {
 	Readiness     RoadTestReadiness
 	TotalPercent  int
 	NightPercent  int
-	GoodCount     int
 	HourCredit    HourCredit
 	WeekChart     WeekCreditChart
 	LastDrive     LastDrive
@@ -30,12 +29,6 @@ type Dashboard struct {
 func NewDashboard(driver Driver, profile Profile, requirements []Requirement, now time.Time) Dashboard {
 	ordered := append([]Requirement(nil), requirements...)
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].SortOrder < ordered[j].SortOrder })
-	good := 0
-	for _, req := range ordered {
-		if req.Rating == RatingGood {
-			good++
-		}
-	}
 	focus := make([]Requirement, 0, 3)
 	for _, rating := range []RequirementRating{RatingBad, RatingFair, RatingNotRated} {
 		for _, req := range ordered {
@@ -50,14 +43,13 @@ func NewDashboard(driver Driver, profile Profile, requirements []Requirement, no
 		Profile:       profile,
 		Requirements:  ordered,
 		PracticeFocus: focus,
-		ReadyEstimate: EstimateReadyDate(profile, now),
+		ReadyEstimate: EstimateReadyDate(profile, credit, now),
 		PermitHold:    NewPermitHold(profile, now),
 		Appointment:   NewRoadTestAppointment(profile, credit, now),
 		TotalPercent:  Percent(profile.TotalHours, TotalHoursRequired),
 		NightPercent:  Percent(profile.NightHours, NightHoursRequired),
-		GoodCount:     good,
 		HourCredit:    credit,
-		WeekChart:     WeeklyCreditChart(credit, now, ChartWeeks),
+		WeekChart:     WeeklyCreditChart(credit, now),
 		LastDrive:     DaysSinceLastDrive(credit, now),
 		Milestones:    Milestones(profile),
 		Readiness:     NewRoadTestReadiness(credit, ordered),
@@ -95,12 +87,11 @@ type ReadyEstimate struct {
 
 // EstimateReadyDate uses the observed cumulative pace and entry-week credit,
 // then applies the permit-hold floor. Entry dates do not verify drive dates.
-func EstimateReadyDate(profile Profile, now time.Time) ReadyEstimate {
+func EstimateReadyDate(profile Profile, credit HourCredit, now time.Time) ReadyEstimate {
 	if profile.PermitIssueDate == nil {
 		return ReadyEstimate{Hint: "Add permit issue date to estimate"}
 	}
 	start, today := startOfDay(*profile.PermitIssueDate), startOfDay(now)
-	credit := CreditHours(profile)
 	readyDate := today
 	waitingOn := ConstraintTotalHours
 	if credit.TotalHours < TotalHoursRequired || credit.NightHours < NightHoursRequired {
