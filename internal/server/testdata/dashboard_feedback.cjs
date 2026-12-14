@@ -549,7 +549,8 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
 
     // A readiness link should reveal its hidden skill even after a save replaces the card.
     await page.locator('#road-test-readiness a[href="#requirement-use-of-lane"]').click();
-    assert.equal(await page.locator("#requirement-use-of-lane:target").isVisible(), true);
+    const target = await page.locator("#requirement-use-of-lane:target").boundingBox();
+    assert.ok(target && target.y >= 0 && target.y < page.viewportSize().height, "Use of lane should scroll into view");
     assert.deepEqual(await shownSkills(), sheetOrder);
     assert.equal(await view("sheet").getAttribute("aria-pressed"), "true");
     assert.equal(await view("recent").getAttribute("aria-pressed"), "false");
