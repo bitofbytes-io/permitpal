@@ -41,60 +41,27 @@ func applyIsolated(t *testing.T, ctx context.Context, pool *pgxpool.Pool, fsys f
 	return apply(ctx, pool, fsys, discard, testLockID(t), startupLockRetries)
 }
 
-// migrationFS copies the embedded migrations, keeping files accepted by keep,
-// and adds extra files.
-func migrationFS(t *testing.T, keep func(name string) bool, extra map[string]string) fstest.MapFS {
+// migrationFS copies the embedded files through the given Goose version.
+func migrationFS(t *testing.T, through int64) fstest.MapFS {
 	t.Helper()
-	names, err := fs.Glob(migrations.Files, "*.sql")
-	if err != nil || len(names) == 0 {
-		t.Fatalf("embedded migrations: %v", err)
-	}
 	fsys := fstest.MapFS{}
-	for _, name := range names {
-		if keep != nil && !keep(name) {
-			continue
+	for _, file := range testdb.Migrations(t) {
+		if file.Version <= through {
+			fsys[file.Name] = &fstest.MapFile{Data: file.SQL}
 		}
-		data, err := fs.ReadFile(migrations.Files, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fsys[name] = &fstest.MapFile{Data: data}
-	}
-	for name, body := range extra {
-		fsys[name] = &fstest.MapFile{Data: []byte(body)}
 	}
 	return fsys
 }
 
-func appliedVersions(t *testing.T, pool *pgxpool.Pool) []int64 {
+// applyThroughVersion7 reproduces the Goose history before road test dates shipped.
+func applyThroughVersion7(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
-	rows, err := pool.Query(context.Background(),
-		`SELECT version_id FROM goose_db_version WHERE version_id > 0 AND is_applied ORDER BY id`)
-	if err != nil {
-		t.Fatal(err)
+	if err := applyIsolated(t, ctx, pool, migrationFS(t, 7)); err != nil {
+		t.Fatalf("apply through 007: %v", err)
 	}
-	defer rows.Close()
-	var versions []int64
-	for rows.Next() {
-		var v int64
-		if err := rows.Scan(&v); err != nil {
-			t.Fatal(err)
-		}
-		versions = append(versions, v)
+	if got := testdb.AppliedVersions(t, pool); len(got) != 7 || got[6] != 7 {
+		t.Fatalf("versions = %v, want 1..7", got)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return versions
-}
-
-func embeddedCount(t *testing.T) int {
-	t.Helper()
-	names, err := fs.Glob(migrations.Files, "*.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return len(names)
 }
 
 func TestApplyFreshDatabaseThenNoop(t *testing.T) {
@@ -104,10 +71,7 @@ func TestApplyFreshDatabaseThenNoop(t *testing.T) {
 	if err := Apply(ctx, pool, discard); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
-	want := embeddedCount(t)
-	if got := appliedVersions(t, pool); len(got) != want {
-		t.Fatalf("applied versions = %v, want %d", got, want)
-	}
+	testdb.RequireAllApplied(t, pool)
 	if _, err := pool.Exec(ctx, `SELECT driver_id, road_test_date FROM app_profile LIMIT 1`); err != nil {
 		t.Fatalf("app_profile schema: %v", err)
 	}
@@ -115,9 +79,7 @@ func TestApplyFreshDatabaseThenNoop(t *testing.T) {
 	if err := Apply(ctx, pool, discard); err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
-	if got := appliedVersions(t, pool); len(got) != want {
-		t.Fatalf("second apply recorded versions again: %v", got)
-	}
+	testdb.RequireAllApplied(t, pool)
 }
 
 func TestApplyOnlyRunsPendingMigrations(t *testing.T) {
@@ -125,39 +87,33 @@ func TestApplyOnlyRunsPendingMigrations(t *testing.T) {
 	ctx := context.Background()
 
 	// Simulate a database migrated by the goose CLI before the latest file.
-	names, err := fs.Glob(migrations.Files, "*.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	latest := names[len(names)-1]
-	old := migrationFS(t, func(name string) bool { return name != latest }, nil)
+	files := testdb.Migrations(t)
+	latest := files[len(files)-1]
+	old := migrationFS(t, latest.Version-1)
 	if err := applyIsolated(t, ctx, pool, old); err != nil {
-		t.Fatalf("apply all but %s: %v", latest, err)
+		t.Fatalf("apply all but %s: %v", latest.Name, err)
 	}
-	if got := appliedVersions(t, pool); len(got) != len(names)-1 {
-		t.Fatalf("applied versions = %v, want %d", got, len(names)-1)
+	if got := testdb.AppliedVersions(t, pool); len(got) != len(old) {
+		t.Fatalf("applied versions = %v, want %d", got, len(old))
 	}
 
 	// Re-running earlier files would fail (for example CREATE TABLE drivers).
 	if err := applyIsolated(t, ctx, pool, migrations.Files); err != nil {
 		t.Fatalf("apply latest: %v", err)
 	}
-	if got := appliedVersions(t, pool); len(got) != len(names) {
-		t.Fatalf("applied versions = %v, want %d", got, len(names))
-	}
+	testdb.RequireAllApplied(t, pool)
 }
 
 func TestApplyNewMigrationAndToleratesNewerDatabase(t *testing.T) {
 	pool := testdb.NewEmpty(t)
 	ctx := context.Background()
 
-	next := migrationFS(t, nil, map[string]string{
-		"999_noop.sql": "-- +goose Up\nSELECT 1;\n\n-- +goose Down\nSELECT 1;\n",
-	})
+	next := migrationFS(t, testdb.ThroughLatest)
+	next["999_noop.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT 1;\n\n-- +goose Down\nSELECT 1;\n")}
 	if err := applyIsolated(t, ctx, pool, next); err != nil {
 		t.Fatalf("apply with extra migration: %v", err)
 	}
-	got := appliedVersions(t, pool)
+	got := testdb.AppliedVersions(t, pool)
 	if got[len(got)-1] != 999 {
 		t.Fatalf("applied versions = %v, want 999 last", got)
 	}
@@ -172,17 +128,13 @@ func TestApplyFailsOnBrokenMigration(t *testing.T) {
 	pool := testdb.NewEmpty(t)
 	ctx := context.Background()
 
-	broken := migrationFS(t, nil, map[string]string{
-		"999_broken.sql": "-- +goose Up\nSELECT * FROM table_that_does_not_exist;\n",
-	})
+	broken := migrationFS(t, testdb.ThroughLatest)
+	broken["999_broken.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT * FROM table_that_does_not_exist;\n")}
 	err := applyIsolated(t, ctx, pool, broken)
 	if err == nil || !strings.Contains(err.Error(), "999_broken.sql") {
 		t.Fatalf("apply error = %v, want failure naming 999_broken.sql", err)
 	}
-	got := appliedVersions(t, pool)
-	if len(got) != embeddedCount(t) || got[len(got)-1] == 999 {
-		t.Fatalf("applied versions = %v, want embedded set without 999", got)
-	}
+	testdb.RequireAllApplied(t, pool)
 }
 
 func TestApplyConcurrentStartups(t *testing.T) {
@@ -211,9 +163,7 @@ func TestApplyConcurrentStartups(t *testing.T) {
 			t.Fatalf("replica %d: %v", i, err)
 		}
 	}
-	if got := appliedVersions(t, pool); len(got) != embeddedCount(t) {
-		t.Fatalf("applied versions = %v, want each embedded migration once", got)
-	}
+	testdb.RequireAllApplied(t, pool)
 }
 
 // TestApplyUpgradesVersion7PreservingData starts from a database migrated only
@@ -223,13 +173,7 @@ func TestApplyUpgradesVersion7PreservingData(t *testing.T) {
 	pool := testdb.NewEmpty(t)
 	ctx := context.Background()
 
-	upTo7 := migrationFS(t, func(name string) bool { return name < "008" }, nil)
-	if err := applyIsolated(t, ctx, pool, upTo7); err != nil {
-		t.Fatalf("apply through 007: %v", err)
-	}
-	if got := appliedVersions(t, pool); len(got) != 7 || got[6] != 7 {
-		t.Fatalf("versions = %v, want 1..7", got)
-	}
+	applyThroughVersion7(t, ctx, pool)
 	var driverID int64
 	if err := pool.QueryRow(ctx, `INSERT INTO drivers (username, display_name) VALUES ('before-008', 'Before') RETURNING id`).Scan(&driverID); err != nil {
 		t.Fatal(err)
@@ -241,10 +185,7 @@ func TestApplyUpgradesVersion7PreservingData(t *testing.T) {
 	if err := applyIsolated(t, ctx, pool, migrations.Files); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	got := appliedVersions(t, pool)
-	if len(got) != embeddedCount(t) || got[len(got)-1] != 8 {
-		t.Fatalf("versions = %v, want 1..8", got)
-	}
+	testdb.RequireAllApplied(t, pool)
 	var total, night float64
 	var roadTest *string
 	if err := pool.QueryRow(ctx, `SELECT total_hours, night_hours, road_test_date::text FROM app_profile WHERE driver_id = $1`, driverID).Scan(&total, &night, &roadTest); err != nil {

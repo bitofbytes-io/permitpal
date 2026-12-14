@@ -4,10 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,58 +13,33 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// allMigrations is the last version for migrate, so tests that want the whole
-// schema need no edit when a migration is added.
-const allMigrations int64 = math.MaxInt64
-
-// latestMigration returns the highest version among the migration files.
-func latestMigration(t *testing.T) int64 {
-	t.Helper()
-	paths, err := filepath.Glob("../../migrations/*.sql")
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("find migrations: %v", err)
-	}
-	var latest int64
-	for _, path := range paths {
-		prefix, _, _ := strings.Cut(filepath.Base(path), "_")
-		version, err := strconv.ParseInt(prefix, 10, 64)
-		if err != nil {
-			t.Fatalf("migration %s has no numeric version: %v", path, err)
-		}
-		latest = max(latest, version)
-	}
-	return latest
-}
-
-func testSchemaPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	return testdb.NewEmpty(t)
-}
-
-// migrate applies the Up section of every migration from first through last.
-func migrate(t *testing.T, pool *pgxpool.Pool, first, last int64) {
-	t.Helper()
-	paths, err := filepath.Glob("../../migrations/*.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range paths {
-		prefix, _, _ := strings.Cut(filepath.Base(path), "_")
-		version, err := strconv.ParseInt(prefix, 10, 64)
+func TestMultiDriverMigrationRollbackPreservesCalebHistory(t *testing.T) {
+	pool := testdb.NewEmpty(t)
+	testdb.ApplySQL(t, pool, 1, 3)
+	snapshot := func() string {
+		t.Helper()
+		var history string
+		err := pool.QueryRow(t.Context(), `
+			select json_build_object(
+				'profile', (select row_to_json(p) from (
+					select permit_issue_date, total_hours, night_hours, updated_at from app_profile
+				) p),
+				'requirements', (select json_agg(r order by sort_order) from (
+					select key, title, description, status, rated_on, notes, sort_order, updated_at
+					from requirement_items
+				) r)
+			)::text`).Scan(&history)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if version < first || version > last {
-			continue
-		}
-		migration, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		up, _, _ := strings.Cut(string(migration), "-- +goose Down")
-		if _, err := pool.Exec(context.Background(), up); err != nil {
-			t.Fatalf("apply %s: %v", path, err)
-		}
+		return history
+	}
+
+	before := snapshot()
+	testdb.RollbackSQL(t, pool, 3)
+	testdb.ApplySQL(t, pool, 3, 3)
+	if snapshot() != before {
+		t.Fatal("migration 003 down/up changed Caleb history")
 	}
 }
 
@@ -88,9 +59,8 @@ func TestNightHoursConstraintMigration(t *testing.T) {
 	}
 
 	t.Run("existing data within the rule", func(t *testing.T) {
-		pool := testSchemaPool(t)
-		migrate(t, pool, 1, 4)
-		migrate(t, pool, 5, 5)
+		pool := testdb.NewEmpty(t)
+		testdb.ApplySQL(t, pool, 1, 5)
 		if !constraintValidated(t, pool) {
 			t.Fatal("constraint was not validated although every row satisfies it")
 		}
@@ -100,8 +70,8 @@ func TestNightHoursConstraintMigration(t *testing.T) {
 	})
 
 	t.Run("existing row breaks the rule", func(t *testing.T) {
-		pool := testSchemaPool(t)
-		migrate(t, pool, 1, 4)
+		pool := testdb.NewEmpty(t)
+		testdb.ApplySQL(t, pool, 1, 4)
 		var aiden int64
 		if err := pool.QueryRow(ctx, `insert into drivers (username, display_name) values ('aiden', 'Aiden') returning id`).Scan(&aiden); err != nil {
 			t.Fatal(err)
@@ -109,7 +79,7 @@ func TestNightHoursConstraintMigration(t *testing.T) {
 		if _, err := pool.Exec(ctx, `insert into app_profile (driver_id, total_hours, night_hours) values ($1, 3, 5)`, aiden); err != nil {
 			t.Fatal(err)
 		}
-		migrate(t, pool, 5, 5)
+		testdb.ApplySQL(t, pool, 5, 5)
 		if constraintValidated(t, pool) {
 			t.Fatal("constraint marked valid over a row that breaks it")
 		}
@@ -132,8 +102,8 @@ func TestUnusedSeedIsRemovedFromNewInstalls(t *testing.T) {
 	// 000-002 applied created ago and 003-005 applied migrated ago.
 	install := func(t *testing.T, created, migrated time.Duration) *pgxpool.Pool {
 		t.Helper()
-		pool := testSchemaPool(t)
-		migrate(t, pool, 1, 5)
+		pool := testdb.NewEmpty(t)
+		testdb.ApplySQL(t, pool, 1, 5)
 		if _, err := pool.Exec(ctx, `create table goose_db_version (id serial primary key, version_id bigint not null, is_applied boolean not null, tstamp timestamp default now())`); err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +126,7 @@ func TestUnusedSeedIsRemovedFromNewInstalls(t *testing.T) {
 
 	t.Run("new install", func(t *testing.T) {
 		pool := install(t, 0, 0)
-		migrate(t, pool, 6, 6)
+		testdb.ApplySQL(t, pool, 6, 6)
 		if _, err := calebTracker(t, pool); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("seeded caleb driver still present: %v", err)
 		}
@@ -174,7 +144,7 @@ func TestUnusedSeedIsRemovedFromNewInstalls(t *testing.T) {
 
 	t.Run("original install", func(t *testing.T) {
 		pool := install(t, 150*24*time.Hour, 7*24*time.Hour)
-		migrate(t, pool, 6, 6)
+		testdb.ApplySQL(t, pool, 6, 6)
 		if skills, err := calebTracker(t, pool); err != nil || skills != 13 {
 			t.Fatalf("original tracker has %d skills (%v), want 13", skills, err)
 		}
@@ -183,7 +153,7 @@ func TestUnusedSeedIsRemovedFromNewInstalls(t *testing.T) {
 	t.Run("install created by an earlier goose run", func(t *testing.T) {
 		// Someone may have signed in to the seeded tracker since, without saving.
 		pool := install(t, 2*time.Hour, 2*time.Hour)
-		migrate(t, pool, 6, 6)
+		testdb.ApplySQL(t, pool, 6, 6)
 		if skills, err := calebTracker(t, pool); err != nil || skills != 13 {
 			t.Fatalf("tracker has %d skills (%v), want 13", skills, err)
 		}
@@ -199,15 +169,15 @@ func TestUnusedSeedIsRemovedFromNewInstalls(t *testing.T) {
 		if _, err := store.UpdateRequirement(ctx, caleb.ID, model.Requirement{Key: "backing", Rating: model.RatingGood}); err != nil {
 			t.Fatal(err)
 		}
-		migrate(t, pool, 6, 6)
+		testdb.ApplySQL(t, pool, 6, 6)
 		if skills, err := calebTracker(t, pool); err != nil || skills != 13 {
 			t.Fatalf("used tracker has %d skills (%v), want 13", skills, err)
 		}
 	})
 
 	t.Run("without goose records", func(t *testing.T) {
-		pool := testSchemaPool(t)
-		migrate(t, pool, 1, 6)
+		pool := testdb.NewEmpty(t)
+		testdb.ApplySQL(t, pool, 1, 6)
 		if skills, err := calebTracker(t, pool); err != nil || skills != 13 {
 			t.Fatalf("tracker has %d skills (%v), want 13", skills, err)
 		}

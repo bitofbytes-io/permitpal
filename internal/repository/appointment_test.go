@@ -6,11 +6,12 @@ import (
 	"time"
 
 	"github.com/drywaters/permitpal/internal/model"
+	"github.com/drywaters/permitpal/internal/testdb"
 )
 
 func TestRoadTestDateMigrationIsAdditive(t *testing.T) {
-	pool := testSchemaPool(t)
-	migrate(t, pool, 1, 7)
+	pool := testdb.NewEmpty(t)
+	testdb.ApplySQL(t, pool, 1, 7)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	driver, err := NewPostgresStore(pool).EnsureDriver(ctx, "before-migration", now)
@@ -20,7 +21,7 @@ func TestRoadTestDateMigrationIsAdditive(t *testing.T) {
 	if _, err = pool.Exec(ctx, `update app_profile set total_hours=12, night_hours=2, permit_issue_date='2026-01-15' where driver_id=$1`, driver.ID); err != nil {
 		t.Fatal(err)
 	}
-	migrate(t, pool, 8, 8)
+	testdb.ApplySQL(t, pool, 8, 8)
 	tracker, err := NewPostgresStore(pool).GetTracker(ctx, driver.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -42,80 +43,69 @@ func TestRoadTestDateMigrationIsAdditive(t *testing.T) {
 }
 
 func TestRoadTestDateStorageParity(t *testing.T) {
-	factories := map[string]func(*testing.T) Store{
-		"memory": func(t *testing.T) Store { return NewMemoryStore(time.Now()) },
-		"postgres": func(t *testing.T) Store {
-			p := testSchemaPool(t)
-			migrate(t, p, 1, allMigrations)
-			return NewPostgresStore(p)
-		},
-	}
-	for name, factory := range factories {
-		t.Run(name, func(t *testing.T) {
-			store := factory(t)
-			ctx := context.Background()
-			now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-			driver, err := store.EnsureDriver(ctx, "appointment-driver", now)
+	forEachStore(t, func(t *testing.T, store Store) {
+		ctx := context.Background()
+		now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+		driver, err := store.EnsureDriver(ctx, "appointment-driver", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := store.EnsureDriver(ctx, "other-driver", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracker := func(id int64) model.Tracker {
+			t.Helper()
+			got, err := store.GetTracker(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			other, err := store.EnsureDriver(ctx, "other-driver", now)
-			if err != nil {
-				t.Fatal(err)
-			}
-			tracker := func(id int64) model.Tracker {
-				t.Helper()
-				got, err := store.GetTracker(ctx, id)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return got
-			}
-			if got := tracker(driver.ID).Profile.RoadTestDate; got != nil {
-				t.Fatalf("new driver has appointment %v", got)
-			}
+			return got
+		}
+		if got := tracker(driver.ID).Profile.RoadTestDate; got != nil {
+			t.Fatalf("new driver has appointment %v", got)
+		}
 
-			date := time.Date(2027, 3, 4, 0, 0, 0, 0, time.UTC)
-			saved, err := store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 12, NightHours: 2, RoadTestDate: &date}, now)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if model.DateValue(saved.RoadTestDate) != "2027-03-04" {
-				t.Fatalf("saved appointment = %v", saved.RoadTestDate)
-			}
-			got := tracker(driver.ID).Profile
-			if model.DateValue(got.RoadTestDate) != "2027-03-04" || got.TotalHours != 12 {
-				t.Fatalf("reloaded profile = %+v", got)
-			}
-			if tracker(other.ID).Profile.RoadTestDate != nil {
-				t.Fatal("appointment leaked to another driver")
-			}
+		date := time.Date(2027, 3, 4, 0, 0, 0, 0, time.UTC)
+		saved, err := store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 12, NightHours: 2, RoadTestDate: &date}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if model.DateValue(saved.RoadTestDate) != "2027-03-04" {
+			t.Fatalf("saved appointment = %v", saved.RoadTestDate)
+		}
+		got := tracker(driver.ID).Profile
+		if model.DateValue(got.RoadTestDate) != "2027-03-04" || got.TotalHours != 12 {
+			t.Fatalf("reloaded profile = %+v", got)
+		}
+		if tracker(other.ID).Profile.RoadTestDate != nil {
+			t.Fatal("appointment leaked to another driver")
+		}
 
-			// Callers share no date pointer with the store.
-			*got.RoadTestDate = time.Time{}
-			*saved.RoadTestDate = time.Time{}
-			date = time.Time{}
-			if model.DateValue(tracker(driver.ID).Profile.RoadTestDate) != "2027-03-04" {
-				t.Fatal("stored appointment changed through a returned or passed pointer")
-			}
+		// Callers share no date pointer with the store.
+		*got.RoadTestDate = time.Time{}
+		*saved.RoadTestDate = time.Time{}
+		date = time.Time{}
+		if model.DateValue(tracker(driver.ID).Profile.RoadTestDate) != "2027-03-04" {
+			t.Fatal("stored appointment changed through a returned or passed pointer")
+		}
 
-			// An hours-only change keeps the date the caller sends back, and a
-			// nil date clears it.
-			kept := tracker(driver.ID).Profile
-			kept.TotalHours = 14
-			if _, err := store.UpdateProfile(ctx, driver.ID, kept, now.Add(time.Hour)); err != nil {
-				t.Fatal(err)
-			}
-			if model.DateValue(tracker(driver.ID).Profile.RoadTestDate) != "2027-03-04" {
-				t.Fatal("appointment lost on an hours save")
-			}
-			kept.RoadTestDate = nil
-			if _, err := store.UpdateProfile(ctx, driver.ID, kept, now.Add(2*time.Hour)); err != nil {
-				t.Fatal(err)
-			}
-			if got := tracker(driver.ID).Profile.RoadTestDate; got != nil {
-				t.Fatalf("cleared appointment = %v", got)
-			}
-		})
-	}
+		// An hours-only change keeps the date the caller sends back, and a
+		// nil date clears it.
+		kept := tracker(driver.ID).Profile
+		kept.TotalHours = 14
+		if _, err := store.UpdateProfile(ctx, driver.ID, kept, now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if model.DateValue(tracker(driver.ID).Profile.RoadTestDate) != "2027-03-04" {
+			t.Fatal("appointment lost on an hours save")
+		}
+		kept.RoadTestDate = nil
+		if _, err := store.UpdateProfile(ctx, driver.ID, kept, now.Add(2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if got := tracker(driver.ID).Profile.RoadTestDate; got != nil {
+			t.Fatalf("cleared appointment = %v", got)
+		}
+	})
 }

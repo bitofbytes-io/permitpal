@@ -48,7 +48,7 @@ func TestApplyDoesNotReacquireLockForVersionLog(t *testing.T) {
 	if err := apply(ctx, pool, fsys, logger, lockID, 1); err != nil {
 		t.Fatalf("no-op startup waited for the migration lock: %v", err)
 	}
-	if got := appliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
+	if got := testdb.AppliedVersions(t, pool); len(got) != 1 || got[0] != 1 {
 		t.Fatalf("versions = %v, want [1]", got)
 	}
 }
