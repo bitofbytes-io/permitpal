@@ -62,10 +62,13 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 		},
 		WindowTotal:  13,
 		WindowNight:  5,
+		EarlierTotal: 2,
+		EarlierNight: 0.5,
+		LaterTotal:   1.5,
 		UndatedTotal: 4,
 		UndatedNight: 1,
-		TotalHours:   17,
-		NightHours:   6,
+		TotalHours:   20.5,
+		NightHours:   6.5,
 	}
 	var buf bytes.Buffer
 	if err := WeekCreditChart(chart).Render(context.Background(), &buf); err != nil {
@@ -74,15 +77,21 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 	body := buf.String()
 	for _, want := range []string{
 		"Hours by entry week",
+		"1 weeks hit the 10-hour cap.",
 		"week-flag",
 		"week-label week-label--capped",
+		"<title>Week of Aug 3, 2026: logged 16.0 total and 4.0 night, credited 10.0 total and 4.0 night, capped, 6.0 not credited</title>",
+		"<title>Week of Aug 10, 2026: logged 3.0 total and 1.0 night, credited 3.0 total and 1.0 night</title>",
 		"Capped: week of Aug 3, 2026 (lost 6.0).",
 		"These 2 weeks credit 13.0 total and 5.0 night.",
+		"Earlier entry weeks credit 2.0 total and 0.5 night.",
+		"Later entry weeks credit 1.5 total and 0.0 night.",
 		"Undated opening hours add 4.0 total and 1.0 night.",
-		"Together this is 17.0 total and 6.0 night, the same weekly credited total shown above.",
+		"Together this is 20.5 total and 6.5 night, the same weekly credited total shown above.",
 		">Aug</text>",
 		"<td>16.0</td>",
 		"<td>Yes</td>",
+		"<td>No</td>",
 		`<details class="week-values-disclosure">`,
 		"<summary>Exact hours by week</summary>",
 	} {
@@ -100,13 +109,24 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 		t.Fatalf("screen-reader table must stay outside the disclosure, html:\n%s", body)
 	}
 
+	buf.Reset()
+	uncapped := model.WeekCreditChart{Weeks: chart.Weeks[1:], WindowTotal: 3, WindowNight: 1, TotalHours: 3, NightHours: 1}
+	if err := WeekCreditChart(uncapped).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if body := buf.String(); !strings.Contains(body, "No week hit the cap.") ||
+		!strings.Contains(body, "These 1 weeks credit 3.0 total and 1.0 night, the same weekly credited total shown above.") ||
+		strings.Contains(body, "week-flag") || strings.Contains(body, "Capped:") || strings.Contains(body, "Together") {
+		t.Fatalf("uncapped window matching the totals should need no reconciliation, html:\n%s", body)
+	}
+
 	var panel bytes.Buffer
 	dashboard := model.Dashboard{HourCredit: model.HourCredit{TotalHours: chart.TotalHours, NightHours: chart.NightHours}, WeekChart: chart}
 	if err := ProgressPanel(dashboard, "").Render(context.Background(), &panel); err != nil {
 		t.Fatal(err)
 	}
 	panelHTML := panel.String()
-	if !strings.Contains(panelHTML, "Weekly credited hours: 17.0 total, including 6.0 night.") || !strings.Contains(panelHTML, "Together this is 17.0 total and 6.0 night") {
+	if !strings.Contains(panelHTML, "Weekly credited hours: 20.5 total, including 6.5 night.") || !strings.Contains(panelHTML, "Together this is 20.5 total and 6.5 night") {
 		t.Fatalf("panel totals diverged: %s", panelHTML)
 	}
 }
