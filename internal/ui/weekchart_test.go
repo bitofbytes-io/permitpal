@@ -80,8 +80,10 @@ func TestWeekChartDrawsRepresentativeWeeks(t *testing.T) {
 	if !(barHeight(t, capped, "credited") > barHeight(t, uncapped, "credited") && barHeight(t, uncapped, "credited") > barHeight(t, light, "credited")) {
 		t.Error("credited bars should grow with credited hours")
 	}
-	if top := coord(t, draw.Axis.Y1) - barHeight(t, capped, "credited"); math.Abs(top-coord(t, draw.CapLine.Y1)) > 0.15 {
-		t.Errorf("capped credit tops out at %.1f, want the cap line at %s", top, draw.CapLine.Y1)
+	if i := slices.IndexFunc(capped.Bars, func(bar weekChartBar) bool { return bar.Class == "week-bar week-bar--credited" }); i < 0 {
+		t.Error("capped week has no credited bar")
+	} else if top, bottom := coord(t, capped.Bars[i].Y), coord(t, capped.Bars[i].Y)+coord(t, capped.Bars[i].H); math.Abs(top-coord(t, draw.CapLine.Y1)) > 0.15 || math.Abs(bottom-coord(t, draw.Axis.Y1)) > 0.15 {
+		t.Errorf("capped credit spans %.1f to %.1f, want the cap line at %s down to the axis at %s", top, bottom, draw.CapLine.Y1, draw.Axis.Y1)
 	}
 	if len(empty.Bars) != 0 || barHeight(t, light, "night") != 0 {
 		t.Errorf("weeks without hours should draw no bars: empty %v, light %v", empty.Bars, light.Bars)
