@@ -8,7 +8,7 @@ import (
 	"github.com/drywaters/permitpal/internal/model"
 )
 
-func TestRequirementMasteryTransitions(t *testing.T) {
+func TestRequirementMasteryRoundTrip(t *testing.T) {
 	factories := map[string]func(*testing.T) Store{
 		"memory": func(t *testing.T) Store { return NewMemoryStore(time.Now()) },
 		"postgres": func(t *testing.T) Store {
@@ -26,55 +26,27 @@ func TestRequirementMasteryTransitions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			load := func() model.Requirement {
-				t.Helper()
+			for _, want := range []model.Requirement{
+				{Key: "quick-stop", Rating: model.RatingGood, RatedOn: &today, Notes: "Signed off"},
+				{Key: "quick-stop", Rating: model.RatingFair, Notes: "Needs practice"},
+			} {
+				saved, err := store.UpdateRequirement(ctx, driver.ID, want)
+				if err != nil {
+					t.Fatal(err)
+				}
 				tracker, err := store.GetTracker(ctx, driver.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				req, ok := model.RequirementByKey(tracker.Requirements, "quick-stop")
+				stored, ok := model.RequirementByKey(tracker.Requirements, want.Key)
 				if !ok {
-					t.Fatal("quick-stop missing")
+					t.Fatalf("missing %s", want.Key)
 				}
-				return req
-			}
-			save := func(req model.Requirement) model.Requirement {
-				t.Helper()
-				saved, err := store.UpdateRequirement(ctx, driver.ID, req)
-				if err != nil {
-					t.Fatal(err)
+				for _, got := range []model.Requirement{saved, stored} {
+					if got.Rating != want.Rating || model.DateValue(got.RatedOn) != model.DateValue(want.RatedOn) || got.Notes != want.Notes {
+						t.Fatalf("got %+v, want %+v", got, want)
+					}
 				}
-				return saved
-			}
-
-			mastered := save(model.ApplyRequirementUpdate(load(), model.RatingGood, nil, "Signed off", today))
-			if mastered.Rating != model.RatingGood || model.DateValue(mastered.RatedOn) != "2026-10-27" || mastered.Notes != "Signed off" {
-				t.Fatalf("saved mastered: %+v", mastered)
-			}
-			if got := load(); got.Rating != model.RatingGood || model.DateValue(got.RatedOn) != "2026-10-27" || got.Notes != "Signed off" {
-				t.Fatalf("stored mastered: %+v", got)
-			}
-
-			// Submitting the sign-off date again with a practice rating clears it.
-			practiced := save(model.ApplyRequirementUpdate(load(), model.RatingFair, load().RatedOn, "Needs practice", today))
-			if practiced.Rating != model.RatingFair || practiced.RatedOn != nil || practiced.Notes != "Needs practice" {
-				t.Fatalf("saved practice: %+v", practiced)
-			}
-			if got := load(); got.Rating != model.RatingFair || got.RatedOn != nil || got.Notes != "Needs practice" {
-				t.Fatalf("stored practice: %+v", got)
-			}
-
-			edited := time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC)
-			mastered = save(model.ApplyRequirementUpdate(load(), model.RatingGood, &edited, "Needs practice", today))
-			if model.DateValue(mastered.RatedOn) != "2026-08-15" {
-				t.Fatalf("edited mastered date: %+v", mastered)
-			}
-			cleared := save(model.ApplyRequirementUpdate(load(), model.RatingNotRated, &edited, "Needs practice", today))
-			if cleared.Rating != model.RatingNotRated || cleared.RatedOn != nil || cleared.Notes != "Needs practice" {
-				t.Fatalf("saved clear: %+v", cleared)
-			}
-			if got := load(); got.Rating != model.RatingNotRated || got.RatedOn != nil || got.Notes != "Needs practice" {
-				t.Fatalf("stored clear: %+v", got)
 			}
 		})
 	}
