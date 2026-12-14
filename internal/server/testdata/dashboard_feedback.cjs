@@ -547,7 +547,10 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     assert.deepEqual(await shownSkills(), ["quick-stop", "backing", "following"]);
     assert.equal(await view("recent").getAttribute("aria-pressed"), "true", "a save reset the checklist view");
 
-    await view("sheet").click();
+    // A readiness link should reveal its hidden skill even after a save replaces the card.
+    await page.locator('#road-test-readiness a[href="#requirement-use-of-lane"]').click();
+    const target = await page.locator("#requirement-use-of-lane:target").boundingBox();
+    assert.ok(target && target.y >= 0 && target.y < page.viewportSize().height, "Use of lane should scroll into view");
     assert.deepEqual(await shownSkills(), sheetOrder);
     assert.equal(await view("sheet").getAttribute("aria-pressed"), "true");
     assert.equal(await view("recent").getAttribute("aria-pressed"), "false");
