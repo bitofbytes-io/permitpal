@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -268,9 +269,11 @@ func TestRequirementUpdateRefreshesReadyEstimate(t *testing.T) {
 			Readiness:     model.RoadTestReadiness{Ready: tt.ready},
 		}
 		body := renderComponent(t, RequirementUpdate(req, dashboard))
-		// The estimate, practice focus and readiness card all refresh on a skill save.
-		if !strings.Contains(body, `id="ready-estimate"`) || strings.Count(body, `hx-swap-oob="outerHTML"`) != 3 {
-			t.Errorf("%s save missing out-of-band updates: %s", tt.rating, body)
+		for _, id := range []string{"ready-estimate", "practice-focus", "road-test-readiness"} {
+			tag := regexp.MustCompile(`<[^>]*\sid="` + id + `"[^>]*>`).FindString(body)
+			if !strings.Contains(tag, ` hx-swap-oob="outerHTML"`) {
+				t.Errorf("%s save missing out-of-band swap for %s: %s", tt.rating, id, tag)
+			}
 		}
 		if !strings.Contains(body, tt.want) || strings.Contains(body, tt.omit) || strings.Contains(body, ">Ready<") != tt.ready {
 			t.Errorf("%s save showed inconsistent readiness: %s", tt.rating, body)
