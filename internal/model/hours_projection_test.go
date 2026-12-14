@@ -57,99 +57,51 @@ func TestProjectionRecomputesNightAcrossWholeWeek(t *testing.T) {
 }
 
 func TestDaysSinceLastDrive(t *testing.T) {
-	today := dateOn("2026-10-27") // Tuesday. This ISO week starts Monday Oct 26.
-
-	none := DaysSinceLastDrive(CreditHours(Profile{}), today)
-	if none.Dated || none.Days != 0 || none.Stale || none.RecordedOn != nil || none.RemainingHours != WeeklyHourCap {
-		t.Fatalf("empty journal %+v", none)
-	}
-
-	opening := DaysSinceLastDrive(CreditHours(Profile{TotalHours: 34.5, NightHours: 6}), today)
-	if opening.Dated || opening.Stale || opening.RemainingHours != WeeklyHourCap {
-		t.Fatalf("undated opening hours %+v", opening)
-	}
-
-	// Seven days is still quiet. The entry falls in the previous week, so
-	// this week's credit is untouched.
-	quietDay := dateOn("2026-10-20")
-	quiet := DaysSinceLastDrive(CreditHours(saveHours(Profile{}, 4, 1, quietDay)), today)
-	if !quiet.Dated || quiet.Days != 7 || quiet.Stale || quiet.RemainingHours != WeeklyHourCap || DateValue(quiet.RecordedOn) != "2026-10-20" {
-		t.Fatalf("seven-day gap %+v", quiet)
-	}
-
-	eight := DaysSinceLastDrive(CreditHours(saveHours(Profile{}, 1, 0, dateOn("2026-10-19"))), today)
-	if !eight.Dated || eight.Days != 8 || !eight.Stale || eight.RemainingHours != WeeklyHourCap {
-		t.Fatalf("eight-day gap %+v", eight)
-	}
-
-	staleDay := dateOn("2026-10-13")
-	staleProfile := saveHours(Profile{TotalHours: 20, NightHours: 3}, 26.5, 5, staleDay)
-	stale := DaysSinceLastDrive(CreditHours(staleProfile), today)
-	if !stale.Dated || stale.Days != 14 || !stale.Stale || stale.RemainingHours != WeeklyHourCap || DateValue(stale.RecordedOn) != "2026-10-13" {
-		t.Fatalf("stale gap with undated opening %+v", stale)
-	}
-
-	// Hours saved today spend this week's credit. A capped week leaves none.
-	logged := DaysSinceLastDrive(CreditHours(saveHours(Profile{}, 6.5, 2, today)), today)
-	if logged.Days != 0 || logged.Stale || logged.RemainingHours != 3.5 {
-		t.Fatalf("same-day credit %+v", logged)
-	}
-	capped := DaysSinceLastDrive(CreditHours(saveHours(Profile{}, 12, 4, today)), today)
-	if capped.RemainingHours != 0 || capped.Stale {
-		t.Fatalf("capped week %+v", capped)
-	}
-
-	// A later dated entry wins. An undated reconciliation after it does not
-	// erase the date or move those hours into this week.
-	journal := saveHours(saveHours(Profile{}, 3, 1, staleDay), 8, 2, today)
-	journal.TotalHours = 11
-	later := DaysSinceLastDrive(CreditHours(journal), today)
-	// Five hours were dated today. The extra three are an undated reconciliation
-	// and must not spend this week's credit or replace today's entry date.
-	if later.Days != 0 || later.Stale || DateValue(later.RecordedOn) != "2026-10-27" || later.RemainingHours != 5 {
-		t.Fatalf("latest dated entry %+v", later)
-	}
-
-	// Spring-forward night still counts calendar dates, and Sunday's hours
-	// stay in the week that began the previous Monday.
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sunday := time.Date(2026, 3, 8, 23, 30, 0, 0, loc)
-	monday := time.Date(2026, 3, 9, 0, 30, 0, 0, loc)
-	week := DaysSinceLastDrive(CreditHours(saveHours(Profile{}, 2, 0, sunday)), monday)
-	if week.Days != 1 || week.Stale || week.RemainingHours != WeeklyHourCap || DateValue(week.RecordedOn) != "2026-03-08" {
-		t.Fatalf("dst week boundary %+v", week)
-	}
-
-	// Remaining credit uses the capped weekly total, not a fresh hour replay.
-	weekStart := dateOn("2026-10-26")
-	built := HourCredit{
-		LastRecordedOn: &today,
-		Weeks:          []WeeklyHours{{Starts: weekStart, TotalHours: 10, RawTotal: 16, NightHours: 4, RawNight: 4}},
-	}
-	if got := DaysSinceLastDrive(built, today); got.RemainingHours != 0 || got.Days != 0 || got.Stale {
-		t.Fatalf("built credit %+v", got)
-	}
-	otherWeek := dateOn("2026-10-19")
-	built.Weeks = []WeeklyHours{{Starts: otherWeek, TotalHours: 10, RawTotal: 16}}
-	if got := DaysSinceLastDrive(built, today); got.RemainingHours != WeeklyHourCap {
-		t.Fatalf("other week spent this week: %+v", got)
-	}
-	built.Weeks = []WeeklyHours{{Starts: weekStart, TotalHours: 9.9}}
-	if got := DaysSinceLastDrive(built, today); got.RemainingHours != 0.1 {
-		t.Fatalf("tenth of an hour %+v", got)
-	}
-
+	monday := sunday.Add(time.Hour)
+	today := dateOn("2026-10-27") // Tuesday
 	future := dateOn("2026-10-28")
-	ahead := DaysSinceLastDrive(HourCredit{LastRecordedOn: &future}, today)
-	if ahead.Days != 0 || ahead.Stale || !ahead.Dated || ahead.RemainingHours != WeeklyHourCap {
-		t.Fatalf("future entry %+v", ahead)
+	opening := Profile{TotalHours: 20, NightHours: 3}
+	stale := saveHours(opening, 26.5, 5, dateOn("2026-10-13"))
+	journal := saveHours(stale, 31.5, 6, today)
+	journal.TotalHours += 3 // An undated correction leaves today's five hours intact.
+	logged := func(date string, total float64) HourCredit {
+		return CreditHours(saveHours(Profile{}, total, 0, dateOn(date)))
 	}
-
-	dash := NewDashboard(NewDriver("aiden"), staleProfile, nil, today)
-	if !dash.LastDrive.Dated || dash.LastDrive.Days != stale.Days || dash.LastDrive.Stale != stale.Stale || dash.LastDrive.RemainingHours != stale.RemainingHours || DateValue(dash.LastDrive.RecordedOn) != DateValue(stale.RecordedOn) {
-		t.Fatalf("dashboard last drive %+v, want %+v", dash.LastDrive, stale)
+	for _, tt := range []struct {
+		name      string
+		credit    HourCredit
+		now       time.Time
+		recorded  string
+		days      int
+		stale     bool
+		remaining float64
+	}{
+		{"empty", HourCredit{}, today, "", 0, false, 10},
+		{"undated opening", CreditHours(opening), today, "", 0, false, 10},
+		{"quiet boundary", logged("2026-10-20", 4), today, "2026-10-20", 7, false, 10},
+		{"first stale day", logged("2026-10-19", 1), today, "2026-10-19", 8, true, 10},
+		{"gap after opening", CreditHours(stale), today, "2026-10-13", 14, true, 10},
+		{"today", logged("2026-10-27", 6.5), today, "2026-10-27", 0, false, 3.5},
+		{"weekly cap", logged("2026-10-27", 12), today, "2026-10-27", 0, false, 0},
+		{"fractional credit", logged("2026-10-26", 9.9), today, "2026-10-26", 1, false, 0.1},
+		{"undated correction", CreditHours(journal), today, "2026-10-27", 0, false, 5},
+		{"DST week boundary", CreditHours(saveHours(Profile{}, 2, 0, sunday)), monday, "2026-03-08", 1, false, 10},
+		{"future", HourCredit{LastRecordedOn: &future}, today, "2026-10-28", 0, false, 10},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := DaysSinceLastDrive(tt.credit, tt.now)
+			if got.Dated != (tt.recorded != "") || DateValue(got.RecordedOn) != tt.recorded || got.Days != tt.days || got.Stale != tt.stale || got.RemainingHours != tt.remaining {
+				t.Fatalf("last drive %+v, want date %q, %d days, stale %t, %.1f hours left", got, tt.recorded, tt.days, tt.stale, tt.remaining)
+			}
+		})
+	}
+	dash := NewDashboard(NewDriver("aiden"), stale, nil, today)
+	if !dash.LastDrive.Stale || dash.LastDrive.Days != 14 || DateValue(dash.LastDrive.RecordedOn) != "2026-10-13" {
+		t.Fatalf("dashboard last drive %+v", dash.LastDrive)
 	}
 }

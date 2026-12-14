@@ -6,12 +6,6 @@ import (
 	"time"
 )
 
-// North Carolina jurisdiction copy used by the road-test checklist.
-const (
-	level2LicenseAgeDetail = "The minimum age for a Level 2 license."
-	dmvInsuranceDetail     = "Bring proof of liability insurance to the DMV."
-)
-
 type Dashboard struct {
 	Driver        Driver
 	Profile       Profile
@@ -153,27 +147,4 @@ func NewPermitHold(profile Profile, now time.Time) PermitHold {
 	ends := permitHoldEnd(startOfDay(*profile.PermitIssueDate))
 	days := int(math.Round(ends.Sub(startOfDay(now)).Hours() / 24))
 	return PermitHold{Ends: &ends, DaysLeft: max(days, 0)}
-}
-
-// RoadTestStep is a road-test requirement that the hour counts and skill
-// ratings do not track.
-type RoadTestStep struct {
-	Title  string
-	Detail string
-}
-
-// RoadTestSteps lists what the driver needs besides hours, skills and the
-// permit hold. While the hold runs, the road-test step gives the earliest
-// test date without saying when appointments open, which can change.
-func RoadTestSteps(hold PermitHold) []RoadTestStep {
-	roadTest := "Book a road test appointment."
-	if hold.Ends != nil && hold.DaysLeft > 0 {
-		roadTest = "The test date must be " + DisplayDate(hold.Ends) + " or later."
-	}
-	return []RoadTestStep{
-		{"Be at least 16", level2LicenseAgeDetail},
-		{"6 months with no violations", "No moving, seat belt, or cell phone convictions."},
-		{"Proof of insurance", dmvInsuranceDetail},
-		{"Schedule the road test", roadTest},
-	}
 }

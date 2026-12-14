@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"bytes"
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -17,11 +15,8 @@ func TestProgressPanelShowsMilestoneBadgesWithDates(t *testing.T) {
 		{Key: "total-30", Label: "30 total hours", Reached: true},
 		{Key: "total-45", Label: "45 total hours"},
 	}
-	var buf bytes.Buffer
-	if err := ProgressPanel(model.Dashboard{Milestones: milestones}, "").Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	body := buf.String()
+
+	body := renderComponent(t, ProgressPanel(model.Dashboard{Milestones: milestones}, ""))
 	for _, want := range []string{
 		`datetime="2026-03-04"`, "Mar 4, 2026", "Before dates were recorded", "Not yet",
 		"milestone milestone--reached", "45 total hours",
@@ -36,12 +31,8 @@ func TestProgressPanelShowsMilestoneBadgesWithDates(t *testing.T) {
 }
 
 func TestProfileUpdateShowsCelebrationBannerForEarnedMilestones(t *testing.T) {
-	var buf bytes.Buffer
 	earned := []model.Milestone{{Label: "30 total hours", Reached: true}, {Label: "Night hours complete", Reached: true}}
-	if err := ProfileUpdate(model.Dashboard{Celebrations: earned}).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
-	body := buf.String()
+	body := renderComponent(t, ProfileUpdate(model.Dashboard{Celebrations: earned}))
 	if !strings.Contains(body, `class="milestone-banner" role="status"`) || !strings.Contains(body, "30 total hours, Night hours complete") {
 		t.Errorf("update missing celebration banner: %s", body)
 	}
