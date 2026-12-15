@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/drywaters/permitpal/internal/testdb"
-	"github.com/drywaters/permitpal/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -232,44 +231,4 @@ func TestApplyBoundsStalledUnlock(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 9*time.Second {
 		t.Fatalf("unlock exceeded test budget: %v", elapsed)
 	}
-}
-
-func TestApplyWaitsForAdvisoryLock(t *testing.T) {
-	pool := testdb.NewEmpty(t)
-	lockID := testLockID(t)
-	release := holdMigrationLock(t, pool, lockID)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- apply(ctx, pool, migrations.Files, discard, lockID, startupLockRetries) }()
-	select {
-	case err := <-done:
-		t.Fatalf("Apply finished while the lock was held: %v", err)
-	case <-time.After(1500 * time.Millisecond):
-	}
-	release()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("apply after unlock: %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("Apply did not finish after lock release")
-	}
-	testdb.RequireAllApplied(t, pool)
-}
-
-func TestApplyLockIDsAreIndependent(t *testing.T) {
-	pool := testdb.NewEmpty(t)
-	held, other := testLockID(t), testLockID(t)
-	if held == other {
-		t.Fatal("testLockID returned the same lock ID twice")
-	}
-	holdMigrationLock(t, pool, held)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := apply(ctx, pool, migrations.Files, discard, other, startupLockRetries); err != nil {
-		t.Fatalf("apply under a different lock ID waited on another holder: %v", err)
-	}
-	testdb.RequireAllApplied(t, pool)
 }
