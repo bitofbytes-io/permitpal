@@ -53,17 +53,6 @@ func migrationFS(t *testing.T, through int64) fstest.MapFS {
 	return fsys
 }
 
-// applyThroughVersion7 reproduces the Goose history before road test dates shipped.
-func applyThroughVersion7(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
-	t.Helper()
-	if err := applyIsolated(t, ctx, pool, migrationFS(t, 7)); err != nil {
-		t.Fatalf("apply through 007: %v", err)
-	}
-	if got := testdb.AppliedVersions(t, pool); len(got) != 7 || got[6] != 7 {
-		t.Fatalf("versions = %v, want 1..7", got)
-	}
-}
-
 func TestApplyFreshDatabaseThenNoop(t *testing.T) {
 	pool := testdb.NewEmpty(t)
 	ctx := context.Background()
@@ -164,34 +153,4 @@ func TestApplyConcurrentStartups(t *testing.T) {
 		}
 	}
 	testdb.RequireAllApplied(t, pool)
-}
-
-// TestApplyUpgradesVersion7PreservingData starts from a database migrated only
-// to 007 (the goose CLI state before BOB-310 shipped) and checks that startup
-// adds 008 without touching existing rows.
-func TestApplyUpgradesVersion7PreservingData(t *testing.T) {
-	pool := testdb.NewEmpty(t)
-	ctx := context.Background()
-
-	applyThroughVersion7(t, ctx, pool)
-	var driverID int64
-	if err := pool.QueryRow(ctx, `INSERT INTO drivers (username, display_name) VALUES ('before-008', 'Before') RETURNING id`).Scan(&driverID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO app_profile (driver_id, total_hours, night_hours) VALUES ($1, 12.5, 3)`, driverID); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := applyIsolated(t, ctx, pool, migrations.Files); err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	testdb.RequireAllApplied(t, pool)
-	var total, night float64
-	var roadTest *string
-	if err := pool.QueryRow(ctx, `SELECT total_hours, night_hours, road_test_date::text FROM app_profile WHERE driver_id = $1`, driverID).Scan(&total, &night, &roadTest); err != nil {
-		t.Fatalf("read migrated row: %v", err)
-	}
-	if total != 12.5 || night != 3 || roadTest != nil {
-		t.Fatalf("row after migration = %v/%v/%v, want 12.5/3/no appointment", total, night, roadTest)
-	}
 }

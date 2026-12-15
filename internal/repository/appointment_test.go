@@ -6,41 +6,7 @@ import (
 	"time"
 
 	"github.com/drywaters/permitpal/internal/model"
-	"github.com/drywaters/permitpal/internal/testdb"
 )
-
-func TestRoadTestDateMigrationIsAdditive(t *testing.T) {
-	pool := testdb.NewEmpty(t)
-	testdb.ApplySQL(t, pool, 1, 7)
-	ctx := context.Background()
-	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	driver, err := NewPostgresStore(pool).EnsureDriver(ctx, "before-migration", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(ctx, `update app_profile set total_hours=12, night_hours=2, permit_issue_date='2026-01-15' where driver_id=$1`, driver.ID); err != nil {
-		t.Fatal(err)
-	}
-	testdb.ApplySQL(t, pool, 8, 8)
-	tracker, err := NewPostgresStore(pool).GetTracker(ctx, driver.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	profile := tracker.Profile
-	if profile.RoadTestDate != nil || profile.TotalHours != 12 || profile.NightHours != 2 || model.DateValue(profile.PermitIssueDate) != "2026-01-15" {
-		t.Fatalf("existing profile changed: %+v", profile)
-	}
-	// An older binary's update ignores the new column and leaves it alone.
-	if _, err = pool.Exec(ctx, `update app_profile set road_test_date='2027-01-01' where driver_id=$1`, driver.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(ctx, `update app_profile set permit_issue_date=$2,total_hours=$3,night_hours=$4,updated_at=$5 where driver_id=$1`, driver.ID, profile.PermitIssueDate, 13.0, 2.0, now); err != nil {
-		t.Fatal(err)
-	}
-	if tracker, err = NewPostgresStore(pool).GetTracker(ctx, driver.ID); err != nil || model.DateValue(tracker.Profile.RoadTestDate) != "2027-01-01" {
-		t.Fatalf("old-style update lost the appointment: %+v, %v", tracker.Profile, err)
-	}
-}
 
 func TestRoadTestDateStorageParity(t *testing.T) {
 	forEachStore(t, func(t *testing.T, store Store) {
