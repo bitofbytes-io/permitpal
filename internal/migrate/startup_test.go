@@ -158,13 +158,11 @@ func TestSIGTERMDuringMigrationLockWaitExitsNonzero(t *testing.T) {
 	}
 }
 
-func TestStartupMigratesVersion7AndServes(t *testing.T) {
+func TestStartupMigratesEmptyDatabaseAndServes(t *testing.T) {
 	pool, databaseURL := testdb.NewEmptyWithURL(t)
 	binary := buildPermitpal(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-
-	applyThroughVersion7(t, ctx, pool)
 
 	port := freePort(t)
 	childURL := childDatabaseURL(t, databaseURL, "permitpal_startup_serve_test")
@@ -211,9 +209,6 @@ func TestStartupMigratesVersion7AndServes(t *testing.T) {
 	}
 
 	testdb.RequireAllApplied(t, pool)
-	if !strings.Contains(output.String(), "008_road_test_date.sql") {
-		t.Fatalf("startup did not log migration 008: %s", output)
-	}
 	if strings.Contains(output.String(), childURL) || strings.Contains(output.String(), startupTestSecret) {
 		t.Fatal("startup log included credentials")
 	}

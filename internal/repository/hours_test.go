@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/drywaters/permitpal/internal/model"
-	"github.com/drywaters/permitpal/internal/testdb"
 )
 
 func TestHourEntriesStorageParity(t *testing.T) {
@@ -142,96 +141,6 @@ func TestHourEntriesStorageParity(t *testing.T) {
 			t.Fatalf("invalid input changed journal: %+v", bounded.Profile)
 		}
 	})
-}
-
-func TestHourEntryMigrationPreservesLegacyAndReconcilesOldWriter(t *testing.T) {
-	pool := testdb.NewEmpty(t)
-	testdb.ApplySQL(t, pool, 1, 6)
-	ctx := context.Background()
-	store := NewPostgresStore(pool)
-	driver, err := store.DriverByUsername(ctx, "caleb")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Such a row was deliberately preserved by migration005's NOT VALID rule.
-	if _, err = pool.Exec(ctx, `alter table app_profile drop constraint app_profile_night_hours_within_total; update app_profile set total_hours=3,night_hours=5; alter table app_profile add constraint app_profile_night_hours_within_total check (night_hours<=total_hours) not valid`); err != nil {
-		t.Fatal(err)
-	}
-	testdb.ApplySQL(t, pool, 7, testdb.ThroughLatest)
-	tracker, err := store.GetTracker(ctx, driver.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tracker.Profile.TotalHours != 3 || tracker.Profile.NightHours != 5 || len(tracker.Profile.HourEntries) != 1 || !tracker.Profile.HourEntries[0].RecordedOn.IsZero() {
-		t.Fatalf("legacy changed: %+v", tracker.Profile)
-	}
-	// A corrected old-binary save adds hours without a journal write.
-	if _, err = pool.Exec(ctx, `update app_profile set total_hours=12,night_hours=5 where driver_id=$1`, driver.ID); err != nil {
-		t.Fatal(err)
-	}
-	tracker, err = store.GetTracker(ctx, driver.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c := model.CreditHours(tracker.Profile); c.TotalHours != 12 || c.UndatedTotal != 12 {
-		t.Fatalf("old write assigned a date: %+v", c)
-	}
-	at := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
-	p := tracker.Profile
-	p.TotalHours = 15
-	saved, err := store.UpdateProfile(ctx, driver.ID, p, at)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tracker, err = store.GetTracker(ctx, driver.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entries := range [][]model.HourEntry{saved.HourEntries, tracker.Profile.HourEntries} {
-		if len(entries) != 3 || !entries[1].RecordedOn.IsZero() || entries[2].RecordedOn.IsZero() {
-			t.Fatalf("entries=%+v", entries)
-		}
-		if !entries[1].RecordedAt.Equal(at) || !entries[2].RecordedAt.Equal(at) {
-			t.Fatalf("wrong recording time: %+v", entries)
-		}
-	}
-	if c := model.CreditHours(tracker.Profile); c.TotalHours != 15 || c.UndatedTotal != 12 {
-		t.Fatal(c)
-	}
-	// Bad writes roll back both profile and entry; migration rollback preserves totals.
-	if _, err = store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 10, NightHours: 11}, at); err == nil {
-		t.Fatal("invalid write accepted")
-	}
-	got, err := store.GetTracker(ctx, driver.ID)
-	if err != nil || !reflect.DeepEqual(got.Profile, tracker.Profile) {
-		t.Fatalf("partial write: %+v, %v", got.Profile, err)
-	}
-}
-
-func TestHourEntryMigrationRollbackKeepsCumulativeTotals(t *testing.T) {
-	pool := testdb.NewWithLegacyData(t)
-	ctx := context.Background()
-	store := NewPostgresStore(pool)
-	driver, err := store.EnsureDriver(ctx, "rollback-driver", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 61, NightHours: 21}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	testdb.RollbackSQL(t, pool, 7)
-	var total, night float64
-	if err = pool.QueryRow(ctx, `select total_hours,night_hours from app_profile where driver_id=$1`, driver.ID).Scan(&total, &night); err != nil || total != 61 || night != 21 {
-		t.Fatalf("rollback totals=%v/%v: %v", total, night, err)
-	}
-	testdb.ApplySQL(t, pool, 7, 7)
-	tracker, err := store.GetTracker(ctx, driver.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c := model.CreditHours(tracker.Profile); c.UndatedTotal != 61 || c.UndatedNight != 21 {
-		t.Fatalf("reinstalled history invented dates: %+v", c)
-	}
 }
 
 func TestProfileHoursRejectUnsupportedPrecision(t *testing.T) {

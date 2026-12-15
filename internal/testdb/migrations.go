@@ -6,13 +6,13 @@ import (
 	"io/fs"
 	"math"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/drywaters/permitpal/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )
 
@@ -53,51 +53,21 @@ func Migrations(t *testing.T) []Migration {
 func NewWithLegacyData(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool := NewEmpty(t)
-	ApplySQL(t, pool, 1, ThroughLatest)
-	return pool
-}
-
-// ApplySQL runs the Up sections from first through last without recording versions.
-func ApplySQL(t *testing.T, pool *pgxpool.Pool, first, last int64) {
-	t.Helper()
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = db.Close() }()
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files,
+		goose.WithDisableGlobalRegistry(true),
+		goose.WithDisableVersioning(true),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	for _, file := range Migrations(t) {
-		if file.Version < first || file.Version > last {
-			continue
-		}
-		up, _ := file.sections(t)
-		if _, err := pool.Exec(ctx, up); err != nil {
-			t.Fatalf("apply %s: %v", file.Name, err)
-		}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("apply migrations without Goose history: %v", err)
 	}
-}
-
-// RollbackSQL runs a single embedded Down section without changing Goose history.
-func RollbackSQL(t *testing.T, pool *pgxpool.Pool, version int64) {
-	t.Helper()
-	for _, file := range Migrations(t) {
-		if file.Version != version {
-			continue
-		}
-		_, down := file.sections(t)
-		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		defer cancel()
-		if _, err := pool.Exec(ctx, down); err != nil {
-			t.Fatalf("roll back %s: %v", file.Name, err)
-		}
-		return
-	}
-	t.Fatalf("no migration for version %d", version)
-}
-
-func (m Migration) sections(t *testing.T) (string, string) {
-	t.Helper()
-	up, down, ok := strings.Cut(string(m.SQL), "-- +goose Down")
-	if !ok {
-		t.Fatalf("migration %s has no down boundary", m.Name)
-	}
-	return up, down
+	return pool
 }
 
 // AppliedVersions returns the positive versions in Goose insertion order.
