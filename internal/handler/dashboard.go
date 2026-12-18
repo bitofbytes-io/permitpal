@@ -77,26 +77,26 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 	}
 	totalHours, err := parseHours(r.PostForm.Get("total_hours"))
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Total hours must be a number from 0 to %d", model.MaxRecordedHours), http.StatusBadRequest)
+		h.rejectSave(w, r, fmt.Sprintf("Total hours must be a number from 0 to %d", model.MaxRecordedHours))
 		return
 	}
 	nightHours, err := parseHours(r.PostForm.Get("night_hours"))
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Night hours must be a number from 0 to %d", model.MaxRecordedHours), http.StatusBadRequest)
+		h.rejectSave(w, r, fmt.Sprintf("Night hours must be a number from 0 to %d", model.MaxRecordedHours))
 		return
 	}
 	if nightHours > totalHours {
-		http.Error(w, "Night hours cannot be more than total hours", http.StatusBadRequest)
+		h.rejectSave(w, r, "Night hours cannot be more than total hours")
 		return
 	}
 
 	permitIssueDate, err := model.ParseDate(r.PostForm.Get("permit_issue_date"), h.loc)
 	if err != nil {
-		http.Error(w, "Permit issue date must be a valid date in YYYY-MM-DD format", http.StatusBadRequest)
+		h.rejectSave(w, r, "Permit issue date must be a valid date in YYYY-MM-DD format")
 		return
 	}
 	if permitIssueDate != nil && permitIssueDate.After(localDay(recordedAt)) {
-		http.Error(w, "Permit issue date cannot be in the future", http.StatusBadRequest)
+		h.rejectSave(w, r, "Permit issue date cannot be in the future")
 		return
 	}
 
@@ -104,7 +104,7 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 	// rejected, so a date that has since passed does not block other saves.
 	roadTestDate, err := model.ParseDate(r.PostForm.Get("road_test_date"), h.loc)
 	if err != nil {
-		http.Error(w, "Road test appointment must be a valid date in YYYY-MM-DD format", http.StatusBadRequest)
+		h.rejectSave(w, r, "Road test appointment must be a valid date in YYYY-MM-DD format")
 		return
 	}
 
@@ -148,32 +148,32 @@ func (h *DashboardHandler) UpdateRequirement(w http.ResponseWriter, r *http.Requ
 	case form.Has("rating"):
 		rating, ok := model.ParseRating(form.Get("rating"))
 		if !ok {
-			http.Error(w, "Rating must be not_rated, bad, fair, or good", http.StatusBadRequest)
+			h.rejectSave(w, r, "Rating must be not_rated, bad, fair, or good")
 			return
 		}
 		change.Rating = rating
 	case change.KeepNotes:
-		http.Error(w, "Submit a rating or notes", http.StatusBadRequest)
+		h.rejectSave(w, r, "Submit a rating or notes")
 		return
 	}
 	ratedOn, err := model.ParseDate(form.Get("rated_on"), h.loc)
 	if err != nil {
-		http.Error(w, "Last rated date must be a valid date in YYYY-MM-DD format", http.StatusBadRequest)
+		h.rejectSave(w, r, "Last rated date must be a valid date in YYYY-MM-DD format")
 		return
 	}
 	// Clearing discards the date, so a future date saved before this check
 	// must not block it.
 	if change.Rating != model.RatingNotRated && ratedOn != nil && ratedOn.After(change.Today) {
-		http.Error(w, "Last rated date cannot be in the future", http.StatusBadRequest)
+		h.rejectSave(w, r, "Last rated date cannot be in the future")
 		return
 	}
 	change.RatedOn = ratedOn
 	if !utf8.ValidString(change.Notes) || strings.IndexByte(change.Notes, 0) >= 0 {
-		http.Error(w, "Notes must be valid text", http.StatusBadRequest)
+		h.rejectSave(w, r, "Notes must be valid text")
 		return
 	}
 	if utf8.RuneCountInString(change.Notes) > maxNotesChars {
-		http.Error(w, fmt.Sprintf("Notes must be %d characters or fewer", maxNotesChars), http.StatusBadRequest)
+		h.rejectSave(w, r, fmt.Sprintf("Notes must be %d characters or fewer", maxNotesChars))
 		return
 	}
 	tracker, err := h.store.UpdateRequirement(r.Context(), driver.ID, change)
@@ -192,6 +192,57 @@ func (h *DashboardHandler) UpdateRequirement(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	render(w, r, ui.RequirementUpdate(updated, model.NewDashboard(driver, tracker.Profile, tracker.Requirements, now)))
+}
+
+// htmx displays a plain-text validation error in the existing form.
+// A native POST navigates, so send back the editable draft instead. Only
+// use saved values for fields the caller omitted.
+func (h *DashboardHandler) rejectSave(w http.ResponseWriter, r *http.Request, message string) {
+	if r.Header.Get("HX-Request") == "true" {
+		http.Error(w, message, http.StatusBadRequest)
+		return
+	}
+	driver, _ := middleware.DriverFromContext(r.Context())
+	tracker, err := h.store.GetTracker(r.Context(), driver.ID)
+	if err != nil {
+		middleware.ServerError(w, r, "Unable to load dashboard", err)
+		return
+	}
+	form := r.PostForm
+	value := func(field, stored string) string {
+		if form.Has(field) {
+			return form.Get(field)
+		}
+		return stored
+	}
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		p := tracker.Profile
+		fields := ui.ProgressFields(
+			value("total_hours", model.FormatHours(p.TotalHours)),
+			value("night_hours", model.FormatHours(p.NightHours)),
+			value("permit_issue_date", model.DateValue(p.PermitIssueDate)),
+			value("road_test_date", model.DateValue(p.RoadTestDate)),
+		)
+		renderStatus(w, r, http.StatusBadRequest, ui.SaveError(message, fields))
+		return
+	}
+	req, ok := model.RequirementByKey(tracker.Requirements, key)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	req.Notes = value("notes", req.Notes)
+	if rating, valid := model.ParseRating(form.Get("rating")); form.Has("rating") && valid {
+		req.Rating = rating
+	}
+	if form.Has("rated_on") {
+		req.RatedOn, _ = model.ParseDate(form.Get("rated_on"), h.loc)
+	}
+	if form.Get("clear_rating") == "true" {
+		message += " Then choose Clear rating again."
+	}
+	renderStatus(w, r, http.StatusBadRequest, ui.SaveError(message, ui.RequirementTable([]model.Requirement{req})))
 }
 
 func parseHours(value string) (float64, error) {

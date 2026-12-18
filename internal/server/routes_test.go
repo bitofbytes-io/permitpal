@@ -59,6 +59,19 @@ func TestAuthenticatedDashboardAndNativeUpdates(t *testing.T) {
 	if !strings.Contains(panel, "42.5 total hours") || !strings.Contains(panel, "8.5 night hours") {
 		t.Fatalf("saved progress missing updated values: %s", panel)
 	}
+
+	// An older form can omit fields. Its retry page needs the saved defaults
+	// for those fields, without substituting query values or losing the draft.
+	res = doPostForm(t, client, ts.URL+"/profile?night_hours=0", url.Values{"total_hours": {"bad value"}})
+	retry := readBody(t, res)
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(retry, `value="bad value"`) || !strings.Contains(retry, `value="8.5"`) || !strings.Contains(retry, `value="2025-10-18"`) {
+		t.Fatalf("progress retry missing draft or saved defaults: %s", retry)
+	}
+	res = doPostForm(t, client, ts.URL+"/requirements/use-of-lane", url.Values{"rating": {"fair"}, "rated_on": {"2099-05-03"}})
+	retry = readBody(t, res)
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(retry, `value="fair" checked`) || !strings.Contains(retry, `value="2099-05-03"`) || !strings.Contains(retry, "Clean mirror checks.") {
+		t.Fatalf("skill retry missing draft or saved notes: %s", retry)
+	}
 }
 
 type unreachableStore struct{ repository.Store }

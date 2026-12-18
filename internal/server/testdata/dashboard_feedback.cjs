@@ -130,16 +130,23 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.equal(await page.evaluate(() => !!window.htmx), false);
       const skill = page.locator("#requirement-quick-stop");
       const notes = skill.locator("[name=notes]");
-      const nativeSave = async (path, action) => {
+      const nativeSave = async (path, action, status = 303) => {
         const [response] = await Promise.all([
           page.waitForResponse((res) => res.url() === baseURL + path && res.request().method() === "POST"),
           page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame()),
           action(),
         ]);
-        assert.equal(response.status(), 303);
-        assert.equal(page.url(), baseURL + "/");
+        await page.waitForLoadState("domcontentloaded");
+        assert.equal(response.status(), status);
+        assert.equal(page.url(), baseURL + (status === 303 ? "/" : path));
       };
       await skill.locator("input[value=good]").check();
+      const draft = 'A <test> & "quotes" ' + "x".repeat(1001);
+      await notes.fill(draft);
+      await nativeSave("/requirements/quick-stop", () => notes.press("Enter"), 400);
+      assert.deepEqual(await alerts(page), ["Notes must be 1000 characters or fewer"]);
+      assert.equal(await notes.inputValue(), draft);
+      assert.equal(await skill.locator("input[value=good]").isChecked(), true);
       await notes.fill("Native edit");
       await nativeSave("/requirements/quick-stop", () => notes.press("Enter"));
       assert.equal(await notes.inputValue(), "Native edit");
@@ -147,6 +154,12 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await nativeSave("/requirements/quick-stop", () => skill.locator(".clear-rating").click());
       assert.equal(await skill.locator("input:checked").count(), 0);
       assert.equal(await notes.inputValue(), "Native edit");
+      await page.locator("#night_hours").fill("61.5");
+      await nativeSave("/profile", () => progress.locator("button").click(), 400);
+      assert.deepEqual(await alerts(page), ["Night hours cannot be more than total hours"]);
+      assert.equal(await page.locator("#total_hours").inputValue(), "61.0");
+      assert.equal(await page.locator("#night_hours").inputValue(), "61.5");
+      await page.locator("#night_hours").fill("21");
       await nativeSave("/profile", () => progress.locator("button").click());
       assert.deepEqual(problems, []);
       return;

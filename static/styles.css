@@ -990,6 +990,7 @@ input {
   min-width: 0;
 }
 
+.save-error,
 .dashboard-side {
   display: grid;
   gap: 14px;
@@ -1001,6 +1002,15 @@ input {
   padding: 18px;
   background: var(--surface);
   box-shadow: 0 5px 12px rgba(48, 37, 21, 0.12);
+}
+
+.save-error h1 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.save-error a {
+  color: var(--ink);
 }
 
 .side-panel h2 {

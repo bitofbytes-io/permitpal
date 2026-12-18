@@ -9,23 +9,29 @@ import (
 // ProgressForm is the sidebar form that records total hours, night hours and
 // the permit issue date. Its response replaces #progress-panel.
 templ ProgressForm(dashboard model.Dashboard) {
+	{{ p := dashboard.Profile }}
+	@ProgressFields(model.FormatHours(p.TotalHours), model.FormatHours(p.NightHours), model.DateValue(p.PermitIssueDate), model.DateValue(p.RoadTestDate))
+}
+
+// ProgressFields can display the original, unparsed values after a rejected POST.
+templ ProgressFields(total, night, permit, appointment string) {
 	<form id="progress-form" class="progress-form" method="post" action="/profile" hx-post="/profile" hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="#progress-form button, #progress-form input">
-		@hourInput("total_hours", "Total hours", dashboard.Profile.TotalHours)
-		@hourInput("night_hours", "Night hours", dashboard.Profile.NightHours)
+		@hourInput("total_hours", "Total hours", total)
+		@hourInput("night_hours", "Night hours", night)
 		<label for="permit_issue_date">Permit issue date</label>
-		<input id="permit_issue_date" name="permit_issue_date" type="date" value={ model.DateValue(dashboard.Profile.PermitIssueDate) }/>
+		<input id="permit_issue_date" name="permit_issue_date" type="date" value={ permit }/>
 		<label for="road_test_date">Road test appointment (optional)</label>
-		<input id="road_test_date" name="road_test_date" type="date" value={ model.DateValue(dashboard.Profile.RoadTestDate) }/>
+		<input id="road_test_date" name="road_test_date" type="date" value={ appointment }/>
 		<p class="entry-note">Keep recording current totals beyond 60 total and 10 night hours when needed. Increases count in the Monday–Sunday week saved, using the entry date rather than the drive date. Corrections remove the newest matching hours first.</p>
 		<button type="submit">Save progress</button>
 		<p class="form-error" role="alert" hidden></p>
 	</form>
 }
 
-templ hourInput(name, label string, hours float64) {
+templ hourInput(name, label, hours string) {
 	<label for={ name }>{ label } (current)</label>
 	<div class="inline-unit">
-		<input id={ name } name={ name } required type="text" inputmode="decimal" pattern={ model.RecordedHoursPattern } title={ fmt.Sprintf("Enter 0 to %d hours, with up to one decimal place", model.MaxRecordedHours) } autocomplete="off" value={ model.FormatHours(hours) }/>
+		<input id={ name } name={ name } required type="text" inputmode="decimal" pattern={ model.RecordedHoursPattern } title={ fmt.Sprintf("Enter 0 to %d hours, with up to one decimal place", model.MaxRecordedHours) } autocomplete="off" value={ hours }/>
 		<span>hours</span>
 	</div>
 }

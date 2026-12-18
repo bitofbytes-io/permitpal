@@ -53,3 +53,21 @@ templ DashboardPage(dashboard model.Dashboard) {
 		</body>
 	</html>
 }
+
+// SaveError keeps the rejected draft editable without requiring scripts.
+templ SaveError(message string, form templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		@pageHead("Check your entry · PermitPal")
+		<body>
+			<main class="app-shell">
+				<section class="side-panel save-error">
+					<h1>Check your entry</h1>
+					<p class="form-error" role="alert">{ message }</p>
+					@form
+					<a href="/">Discard edit and return to the dashboard</a>
+				</section>
+			</main>
+		</body>
+	</html>
+}
