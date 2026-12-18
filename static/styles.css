@@ -2,11 +2,7 @@
 
 :root {
   color-scheme: light dark;
-  --blacktop: #0d1113;
-  --asphalt: #1d2627;
-  --asphalt-soft: #283434;
   --paper: #fbf5e7;
-  --paper-2: #f0e4cd;
   --line: #f6c318;
   --sign: #087633;
   --sign-dark: #045321;
@@ -14,7 +10,6 @@
   --ink: #141817;
   --muted: #5f675f;
   --table-line: #cfc3ac;
-  --clip: #3c4142;
   --wood: #8b552c;
   --shadow: 0 16px 36px rgba(25, 21, 13, 0.22);
   --ring: rgba(246, 195, 24, 0.45);
@@ -551,12 +546,6 @@ input {
   max-width: 100%;
   min-width: 0;
   margin: 10px 0 0;
-}
-
-/* The screen-reader copy of the week table ignores the shared 1px clip,
-   so keep that copy inside an element that can actually be clipped. */
-.week-chart .sr-only {
-  overflow: hidden;
 }
 
 .week-values-disclosure {
@@ -1452,6 +1441,10 @@ input {
 }
 
 .checklist-head span:nth-child(4) {
+  color: var(--fair-label);
+}
+
+.checklist-head span:nth-child(5) {
   color: var(--good-label);
 }
 
@@ -1459,6 +1452,25 @@ input {
   margin: 0;
   background: var(--surface-row);
 }
+
+.skill-description { margin: 5px 0 0; font-size: 0.7rem; line-height: 1.35; color: var(--note-2); }
+.skill-row--bad { background: var(--row-bad); }
+.skill-row--fair { background: var(--row-fair); }
+.skill-row--good { background: var(--row-good); }
+
+.clear-rating {
+  min-height: 24px;
+  margin-top: 3px;
+  padding: 2px 0;
+  border: 0;
+  color: var(--note-2);
+  font-size: 0.68rem;
+  font-weight: 400;
+  text-decoration: underline;
+  background: transparent;
+  box-shadow: none;
+}
+.clear-rating:hover { color: var(--clear-hover); background: transparent; }
 
 .row-number {
   display: grid;
@@ -1495,6 +1507,10 @@ input {
 
 .status-cell--bad input {
   accent-color: var(--bad-label);
+}
+
+.status-cell--fair input {
+  accent-color: var(--fair-accent);
 }
 
 .date-field,
@@ -2101,29 +2117,6 @@ input {
     margin-top: 6px;
   }
 }
-
-.skill-description { margin: 5px 0 0; font-size: 0.7rem; line-height: 1.35; color: var(--note-2); }
-.status-cell--fair input { accent-color: var(--fair-accent); }
-.status-cell--good input { accent-color: var(--good-label); }
-.skill-row--bad { background: var(--row-bad); }
-.skill-row--fair { background: var(--row-fair); }
-.skill-row--good { background: var(--row-good); }
-.checklist-head span:nth-child(4) { color: var(--fair-label); }
-.checklist-head span:nth-child(5) { color: var(--good-label); }
-
-.clear-rating {
-  min-height: 24px;
-  margin-top: 3px;
-  padding: 2px 0;
-  border: 0;
-  color: var(--note-2);
-  font-size: 0.68rem;
-  font-weight: 400;
-  text-decoration: underline;
-  background: transparent;
-  box-shadow: none;
-}
-.clear-rating:hover { color: var(--clear-hover); background: transparent; }
 
 .checklist-row[hidden] {
   display: none;

@@ -33,7 +33,7 @@ func DaysSinceLastDrive(credit HourCredit, today time.Time) LastDrive {
 		return drive
 	}
 	on := startOfDay(*credit.LastRecordedOn)
-	days := int(startOfDay(today).Sub(on).Hours() / 24)
+	days := daysBetween(on, startOfDay(today))
 	if days < 0 {
 		days = 0
 	}
@@ -44,10 +44,50 @@ func DaysSinceLastDrive(credit HourCredit, today time.Time) LastDrive {
 	return drive
 }
 
+// One forecast feeds both the ready estimate and appointment warnings.
+// Zero days means complete. An unmet target without a pace has no date.
+type forecast struct {
+	today                time.Time
+	hold                 PermitHold
+	elapsed              int
+	totalDays, nightDays int
+	uncappedDays         int
+}
+
+const noPace = -1
+
+func newForecast(profile Profile, credit HourCredit, now time.Time) forecast {
+	f := forecast{today: startOfDay(now), hold: NewPermitHold(profile, now)}
+	if profile.PermitIssueDate == nil {
+		return f
+	}
+	f.elapsed = daysBetween(startOfDay(*profile.PermitIssueDate), f.today)
+	if credit.TotalHours >= TotalHoursRequired && credit.NightHours >= NightHoursRequired {
+		return f
+	}
+	if f.elapsed <= 0 {
+		f.totalDays = noPace
+		return f
+	}
+	totalPace := profile.TotalHours / float64(f.elapsed)
+	nightPace := profile.NightHours / float64(f.elapsed)
+	f.totalDays = projectedCreditDays(credit, f.today, totalPace, nightPace, TotalHoursRequired, 0)
+	f.nightDays = projectedCreditDays(credit, f.today, totalPace, nightPace, 0, NightHoursRequired)
+	if totalPace > 0 && nightPace > 0 {
+		total := int(math.Ceil((TotalHoursRequired - profile.TotalHours) / totalPace))
+		night := int(math.Ceil((NightHoursRequired - profile.NightHours) / nightPace))
+		f.uncappedDays = max(0, total, night)
+	}
+	return f
+}
+
 // projectedCreditDays evaluates any forecast day in constant time, then finds
 // the first qualifying day by bisection. Complete weeks are summed directly,
 // so slow observed paces do not cause an unbounded daily simulation.
 func projectedCreditDays(credit HourCredit, today time.Time, totalPace, nightPace, totalTarget, nightTarget float64) int {
+	if (credit.TotalHours < totalTarget && totalPace <= 0) || (credit.NightHours < nightTarget && nightPace <= 0) {
+		return noPace
+	}
 	week := isoWeekStart(today)
 	currentTotal, currentNight := 0.0, 0.0
 	for _, w := range credit.Weeks {

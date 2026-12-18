@@ -27,6 +27,8 @@ func TestRoadTestAppointmentCountdownAndWarnings(t *testing.T) {
 		wantContains []string
 	}{
 		{
+			name: "far future", profile: Profile{RoadTestDate: date("9999-12-16")}, wantDays: 2912108, wantKinds: []AppointmentWarningKind{WarnNoPermitDate},
+		}, {
 			name:    "no appointment",
 			profile: Profile{PermitIssueDate: date("2026-01-15"), TotalHours: 20, NightHours: 2},
 		},
@@ -106,7 +108,7 @@ func TestRoadTestAppointmentCountdownAndWarnings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := NewRoadTestAppointment(tt.profile, CreditHours(tt.profile), now)
+			got := newForecast(tt.profile, CreditHours(tt.profile), now).appointment(tt.profile.RoadTestDate)
 			if tt.profile.RoadTestDate == nil {
 				if got.Date != nil || len(got.Warnings) != 0 {
 					t.Fatalf("appointment = %+v, want none", got)
@@ -145,20 +147,10 @@ func TestRoadTestAppointmentWarnsWhenWeeklyCapDelaysHours(t *testing.T) {
 	if credit.TotalHours != 10 {
 		t.Fatalf("credit = %+v, want the weekly cap to leave 10 total hours", credit)
 	}
-	got := NewRoadTestAppointment(profile, credit, now)
+	got := newForecast(profile, credit, now).appointment(profile.RoadTestDate)
 	// The hold also ends after 2026-12-01.
 	want := []AppointmentWarningKind{WarnBeforeEligible, WarnTotalHours}
 	if kinds := appointmentKinds(got); !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("warnings = %+v, want %v", got.Warnings, want)
-	}
-}
-
-func TestNewDashboardIncludesAppointment(t *testing.T) {
-	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	permit, appointment := dateOn("2026-01-15"), dateOn("2026-12-01")
-	profile := Profile{PermitIssueDate: &permit, RoadTestDate: &appointment, TotalHours: 60, NightHours: 10}
-	dashboard := NewDashboard(NewDriver("aiden"), profile, DefaultRequirements(now), now)
-	if dashboard.Appointment.Date == nil || dashboard.Appointment.DaysLeft != 15 {
-		t.Fatalf("appointment = %+v", dashboard.Appointment)
 	}
 }

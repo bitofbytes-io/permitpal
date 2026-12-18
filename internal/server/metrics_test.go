@@ -1,11 +1,9 @@
 package server
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +11,7 @@ import (
 	"github.com/drywaters/permitpal/internal/metrics"
 	"github.com/drywaters/permitpal/internal/repository"
 	"github.com/drywaters/permitpal/internal/testdb"
+	"github.com/drywaters/permitpal/internal/testmetrics"
 )
 
 func TestPublicRouterRecordsRoutePatternsAndLoginFailures(t *testing.T) {
@@ -27,7 +26,7 @@ func TestPublicRouterRecordsRoutePatternsAndLoginFailures(t *testing.T) {
 		wrongPassword = `permitpal_login_failures_total{reason="invalid_password"}`
 		badUsername   = `permitpal_login_failures_total{reason="invalid_username"}`
 	)
-	before := scrapeMetrics(t, scrapeHandler)
+	before := testmetrics.Scrape(t, scrapeHandler)
 
 	// Unauthenticated, so RequireAuth redirects; the route is still the pattern.
 	closeBody(t, doPostForm(t, noRedirectClient(ts), ts.URL+"/requirements/parallel-parking", url.Values{}))
@@ -37,7 +36,7 @@ func TestPublicRouterRecordsRoutePatternsAndLoginFailures(t *testing.T) {
 	closeBody(t, doGet(t, ts.Client(), ts.URL+"/health"))
 	closeBody(t, doGet(t, ts.Client(), ts.URL+"/ready"))
 
-	after := scrapeMetrics(t, scrapeHandler)
+	after := testmetrics.Scrape(t, scrapeHandler)
 	for series, delta := range map[string]float64{
 		requirement:   1,
 		login:         2,
@@ -45,7 +44,7 @@ func TestPublicRouterRecordsRoutePatternsAndLoginFailures(t *testing.T) {
 		wrongPassword: 1,
 		badUsername:   1,
 	} {
-		if got := seriesValue(after, series) - seriesValue(before, series); got != delta {
+		if got := testmetrics.Value(after, series) - testmetrics.Value(before, series); got != delta {
 			t.Errorf("%s increased by %v, want %v", series, got, delta)
 		}
 	}
@@ -64,14 +63,14 @@ func TestPostgresPoolMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body := scrapeMetrics(t, metrics.Handler(metrics.NewRegistry(metrics.NewPoolCollector(pg.Pool()))))
-	if got := seriesValue(body, "pgxpool_total_conns"); got < 1 {
+	body := testmetrics.Scrape(t, metrics.Handler(metrics.NewRegistry(metrics.NewPoolCollector(pg.Pool()))))
+	if got := testmetrics.Value(body, "pgxpool_total_conns"); got < 1 {
 		t.Errorf("pgxpool_total_conns = %v, want at least 1", got)
 	}
-	if got := seriesValue(body, "pgxpool_acquires_total"); got < 1 {
+	if got := testmetrics.Value(body, "pgxpool_acquires_total"); got < 1 {
 		t.Errorf("pgxpool_acquires_total = %v, want at least 1", got)
 	}
-	if got, want := seriesValue(body, "pgxpool_max_conns"), float64(pg.Pool().Stat().MaxConns()); got != want {
+	if got, want := testmetrics.Value(body, "pgxpool_max_conns"), float64(pg.Pool().Stat().MaxConns()); got != want {
 		t.Errorf("pgxpool_max_conns = %v, want %v", got, want)
 	}
 }
@@ -91,29 +90,4 @@ func noRedirectClient(ts *httptest.Server) *http.Client {
 	client := *ts.Client()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &client
-}
-
-func scrapeMetrics(t *testing.T, h http.Handler) string {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/metrics", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /metrics = %d", rec.Code)
-	}
-	return rec.Body.String()
-}
-
-// seriesValue returns the sample value of series in a text exposition, or 0
-// when the series is absent.
-func seriesValue(body, series string) float64 {
-	for _, line := range strings.Split(body, "\n") {
-		if value, ok := strings.CutPrefix(line, series+" "); ok {
-			parsed, err := strconv.ParseFloat(value, 64)
-			if err != nil {
-				return -1
-			}
-			return parsed
-		}
-	}
-	return 0
 }

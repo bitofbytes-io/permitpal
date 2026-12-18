@@ -19,7 +19,7 @@ func TestOmittedRoadTestDateKeepsAppointmentSavedAfterRead(t *testing.T) {
 			t.Fatal(err)
 		}
 		old := time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
-		if _, err = store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 5, NightHours: 1, RoadTestDate: &old}, now); err != nil {
+		if _, err = store.UpdateProfile(ctx, driver.ID, model.ProfileChange{TotalHours: 5, NightHours: 1, RoadTestDate: &old}, now); err != nil {
 			t.Fatal(err)
 		}
 
@@ -29,19 +29,17 @@ func TestOmittedRoadTestDateKeepsAppointmentSavedAfterRead(t *testing.T) {
 			t.Fatal(err)
 		}
 		newer := time.Date(2027, 5, 20, 0, 0, 0, 0, time.UTC)
-		if _, err = store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 5, NightHours: 1, RoadTestDate: &newer}, now.Add(time.Minute)); err != nil {
+		if _, err = store.UpdateProfile(ctx, driver.ID, model.ProfileChange{TotalHours: 5, NightHours: 1, RoadTestDate: &newer}, now.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 
 		// A's form omitted the field, and A writes last.
-		stale := staleRead.Profile
-		stale.TotalHours = 8
-		stale.KeepRoadTestDate = true
+		stale := model.ProfileChange{TotalHours: 8, NightHours: 1, RoadTestDate: staleRead.Profile.RoadTestDate, KeepRoadTestDate: true}
 		saved, err := store.UpdateProfile(ctx, driver.ID, stale, now.Add(2*time.Minute))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := model.DateValue(saved.RoadTestDate); got != "2027-05-20" {
+		if got := model.DateValue(saved.Profile.RoadTestDate); got != "2027-05-20" {
 			t.Fatalf("returned appointment = %q, want 2027-05-20", got)
 		}
 		tracker, err := store.GetTracker(ctx, driver.ID)
@@ -56,8 +54,7 @@ func TestOmittedRoadTestDateKeepsAppointmentSavedAfterRead(t *testing.T) {
 		}
 
 		// A present-but-empty field still clears it.
-		cleared := tracker.Profile
-		cleared.RoadTestDate = nil
+		cleared := model.ProfileChange{TotalHours: 8, NightHours: 1}
 		if _, err = store.UpdateProfile(ctx, driver.ID, cleared, now.Add(3*time.Minute)); err != nil {
 			t.Fatal(err)
 		}

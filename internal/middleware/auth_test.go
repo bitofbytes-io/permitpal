@@ -23,7 +23,7 @@ func TestRequireAuthLoadsDriverAndRejectsMissingDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := auth.NewManager(&config.Config{Users: map[string]string{"aiden": string(hash)}, SessionCookie: "session", SessionSecret: "long-enough-test-secret-32-characters"})
-	store := repository.NewMemoryStore(time.Now())
+	store := repository.NewMemoryStore()
 	session := httptest.NewRecorder()
 	manager.SetSession(session, "aiden", 0)
 	cookie := session.Result().Cookies()[0]
@@ -90,7 +90,7 @@ func TestOldFormatCookieAuthenticatesUntilLogout(t *testing.T) {
 	}
 	const secret = "long-enough-test-secret-32-characters"
 	manager := auth.NewManager(&config.Config{Users: map[string]string{"aiden": string(hash)}, SessionCookie: "session", SessionSecret: secret})
-	store := repository.NewMemoryStore(time.Now())
+	store := repository.NewMemoryStore()
 	if _, err := store.EnsureDriver(ctx, "aiden", time.Now()); err != nil {
 		t.Fatal(err)
 	}

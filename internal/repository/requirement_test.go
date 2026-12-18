@@ -16,7 +16,7 @@ func TestRequirementMasteryRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []model.Requirement{
+		for _, want := range []model.RequirementChange{
 			{Key: "quick-stop", Rating: model.RatingGood, RatedOn: &today, Notes: "Signed off"},
 			{Key: "quick-stop", Rating: model.RatingFair, Notes: "Needs practice"},
 		} {
@@ -32,7 +32,7 @@ func TestRequirementMasteryRoundTrip(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing %s", want.Key)
 			}
-			for _, got := range []model.Requirement{saved, stored} {
+			for _, got := range []model.Requirement{saved.Requirements[0], stored} {
 				if got.Rating != want.Rating || model.DateValue(got.RatedOn) != model.DateValue(want.RatedOn) || got.Notes != want.Notes {
 					t.Fatalf("got %+v, want %+v", got, want)
 				}

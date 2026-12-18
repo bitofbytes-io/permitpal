@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ type formFixture struct {
 
 func newFormFixture(t *testing.T, backend string, now time.Time, loc *time.Location) *formFixture {
 	t.Helper()
-	store := validationStore(t, backend, now)
+	store := validationStore(t, backend)
 	driver, err := store.EnsureDriver(context.Background(), "aiden", now)
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +56,7 @@ func (f *formFixture) dashboard(t *testing.T) string {
 func (f *formFixture) submit(t *testing.T, path string, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("HX-Request", "true")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return f.serve(req)
 }
@@ -102,4 +104,56 @@ func (f *formFixture) requireRejected(t *testing.T, path string, form url.Values
 
 func profileForm(total, night, permit string) url.Values {
 	return url.Values{"total_hours": {total}, "night_hours": {night}, "permit_issue_date": {permit}}
+}
+
+func (f *formFixture) concurrentSaves(t *testing.T, paths []string, form url.Values) []string {
+	t.Helper()
+	bodies := make([]string, len(paths))
+	var wg sync.WaitGroup
+	for i, path := range paths {
+		wg.Go(func() {
+			rec := f.submit(t, path, form)
+			if rec.Code != http.StatusOK {
+				t.Errorf("save %s: %d %s", path, rec.Code, rec.Body.String())
+			}
+			bodies[i] = rec.Body.String()
+		})
+	}
+	wg.Wait()
+	return bodies
+}
+
+func TestPartialPostsPreserveStoredProgress(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, backend string) {
+		f := newFormFixture(t, backend, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), time.UTC)
+		form := profileForm("15", "2", "2026-01-15")
+		form.Set("road_test_date", "2027-01-01")
+		f.save(t, "/profile", form)
+		f.requireRejected(t, "/profile", nil, "Total hours")
+		f.requireRejected(t, "/profile?total_hours=1&night_hours=0", url.Values{"road_test_date": {""}}, "Total hours")
+		f.requireRejected(t, "/profile", url.Values{"total_hours": {"1"}}, "Night hours")
+		f.requireRejected(t, "/profile", url.Values{"total_hours": {"1", "2"}, "night_hours": {"0"}}, "")
+		f.save(t, "/profile?road_test_date=bad&permit_issue_date=bad", url.Values{"total_hours": {"15"}, "night_hours": {"2"}})
+		p := f.load(t).Profile
+		if model.DateValue(p.PermitIssueDate) != "2026-01-15" || model.DateValue(p.RoadTestDate) != "2027-01-01" || len(p.HourEntries) != 1 {
+			t.Fatalf("omitted dates or journal changed: %+v", p)
+		}
+
+		calls := 0
+		f.handler.now = func() time.Time { calls++; return f.now }
+		f.save(t, quickStop, url.Values{"rating": {"good"}, "notes": {"first"}, "rated_on": {"2026-03-05"}})
+		if calls != 1 {
+			t.Fatalf("skill save read clock %d times", calls)
+		}
+		f.requireRejected(t, quickStop+"?rating=bad", nil, "rating or notes")
+		f.save(t, quickStop+"?clear_rating=true", url.Values{"notes": {"second"}})
+		req := f.load(t).Requirements[0]
+		if req.Notes != "second" || req.Rating != model.RatingGood || model.DateValue(req.RatedOn) != "2026-03-05" {
+			t.Fatalf("notes-only save: %+v", req)
+		}
+		f.save(t, quickStop, url.Values{"clear_rating": {"true"}})
+		if req := f.load(t).Requirements[0]; req.Rating != model.RatingNotRated || req.Notes != "second" || req.RatedOn != nil {
+			t.Fatalf("clear: %+v", req)
+		}
+	})
 }

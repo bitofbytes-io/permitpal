@@ -34,6 +34,7 @@ func CreditHours(profile Profile) HourCredit {
 	lots := []hourLot{}
 	previousDay, previousNight := 0, 0
 	credit := HourCredit{}
+	var last time.Time
 	for _, entry := range entries {
 		night := min(entry.TotalTenths, entry.NightTenths)
 		day := entry.TotalTenths - night
@@ -62,15 +63,18 @@ func CreditHours(profile Profile) HourCredit {
 		}
 		previousDay, previousNight = day, night
 		if !entry.RecordedOn.IsZero() {
-			d := entry.RecordedOn
-			credit.LastRecordedOn = &d
+			last = entry.RecordedOn
 		}
 	}
+	if !last.IsZero() {
+		credit.LastRecordedOn = &last
+	}
+	var undatedTotal, undatedNight int
 	weeks := map[time.Time]hourLot{}
 	for _, lot := range lots {
 		if lot.date.IsZero() {
-			credit.UndatedTotal += float64(lot.day+lot.night) / 10
-			credit.UndatedNight += float64(lot.night) / 10
+			undatedTotal += lot.day + lot.night
+			undatedNight += lot.night
 			continue
 		}
 		week := isoWeekStart(lot.date)
@@ -79,14 +83,16 @@ func CreditHours(profile Profile) HourCredit {
 		sum.night += lot.night
 		weeks[week] = sum
 	}
-	credit.TotalHours, credit.NightHours = credit.UndatedTotal, credit.UndatedNight
+	credit.UndatedTotal, credit.UndatedNight = float64(undatedTotal)/10, float64(undatedNight)/10
+	totalTenths, nightTenths := undatedTotal, undatedNight
 	for date, lot := range weeks {
 		total := min(WeeklyHourCap*10, lot.day+lot.night)
 		night := min(total, lot.night)
-		credit.TotalHours += float64(total) / 10
-		credit.NightHours += float64(night) / 10
+		totalTenths += total
+		nightTenths += night
 		credit.Weeks = append(credit.Weeks, WeeklyHours{date, float64(total) / 10, float64(night) / 10, float64(lot.day+lot.night) / 10, float64(lot.night) / 10})
 	}
+	credit.TotalHours, credit.NightHours = float64(totalTenths)/10, float64(nightTenths)/10
 	sort.Slice(credit.Weeks, func(i, j int) bool { return credit.Weeks[i].Starts.Before(credit.Weeks[j].Starts) })
 	return credit
 }

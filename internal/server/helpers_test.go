@@ -37,12 +37,12 @@ func newTestApp(t *testing.T) *Server {
 		SessionCookie: "permitpal_session",
 		Location:      time.Local,
 	}
-	store := repository.NewMemoryStore(time.Date(2026, 5, 1, 0, 0, 0, 0, time.Local))
+	store := repository.NewMemoryStore()
 	caleb, err := store.EnsureDriver(context.Background(), "caleb", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.UpdateProfile(context.Background(), caleb.ID, model.Profile{TotalHours: 56, NightHours: 8}, time.Now()); err != nil {
+	if _, err := store.UpdateProfile(context.Background(), caleb.ID, model.ProfileChange{TotalHours: 56, NightHours: 8}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return New(cfg, store)

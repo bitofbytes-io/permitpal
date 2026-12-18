@@ -7,9 +7,6 @@ import (
 	"github.com/drywaters/permitpal/internal/model"
 )
 
-// recordedHoursPattern matches the 1,000-hour cumulative input ceiling.
-const recordedHoursPattern = `(1000(\.0)?|[0-9]{1,3}(\.[0-9])?|\.[0-9])`
-
 func milestoneClass(milestone model.Milestone) string {
 	if milestone.Reached {
 		return "milestone milestone--reached"

@@ -26,7 +26,7 @@ func TestHourEntriesStorageParity(t *testing.T) {
 		}
 		save := func(total, night float64, at time.Time) {
 			t.Helper()
-			_, err := store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: total, NightHours: night}, at)
+			_, err := store.UpdateProfile(ctx, driver.ID, model.ProfileChange{TotalHours: total, NightHours: night}, at)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -52,7 +52,7 @@ func TestHourEntriesStorageParity(t *testing.T) {
 		errs := make(chan error, 8)
 		for range 8 {
 			wg.Go(func() {
-				_, err := store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 15, NightHours: 2}, sunday)
+				_, err := store.UpdateProfile(ctx, driver.ID, model.ProfileChange{TotalHours: 15, NightHours: 2}, sunday)
 				errs <- err
 			})
 		}
@@ -86,8 +86,8 @@ func TestHourEntriesStorageParity(t *testing.T) {
 			t.Fatalf("Monday credit=%+v", c)
 		}
 		permit := sunday.AddDate(-1, 0, 0)
-		p.PermitIssueDate = &permit
-		if _, err := store.UpdateProfile(ctx, driver.ID, p, sunday.Add(2*time.Hour)); err != nil {
+		change := model.ProfileChange{TotalHours: p.TotalHours, NightHours: p.NightHours, PermitIssueDate: &permit}
+		if _, err := store.UpdateProfile(ctx, driver.ID, change, sunday.Add(2*time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 		after := tracker()
@@ -105,45 +105,15 @@ func TestHourEntriesStorageParity(t *testing.T) {
 		if !reflect.DeepEqual(after.Profile.HourEntries, tracker().Profile.HourEntries) {
 			t.Fatal("login changed journal")
 		}
-		more, err := store.EnsureDriver(ctx, "more-hours", sunday)
-		if err != nil {
-			t.Fatal(err)
-		}
-		saveMore := func(total, night float64, at time.Time) {
-			t.Helper()
-			if _, err := store.UpdateProfile(ctx, more.ID, model.Profile{TotalHours: total, NightHours: night}, at); err != nil {
-				t.Fatal(err)
-			}
-		}
-		saveMore(60, 20, sunday)
-		saveMore(61, 21, sunday.AddDate(0, 0, 1))
-		advanced, err := store.GetTracker(ctx, more.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if credit := model.CreditHours(advanced.Profile); credit.TotalHours != 11 || credit.NightHours != 11 {
-			t.Fatalf("new-week hours=%+v", credit)
-		}
-		saveMore(model.MaxRecordedHours, model.MaxRecordedHours, sunday.AddDate(0, 0, 2))
-		for _, bad := range []float64{model.MaxRecordedHours + 0.1, math.Inf(1), math.NaN()} {
-			if _, err := store.UpdateProfile(ctx, more.ID, model.Profile{TotalHours: bad, NightHours: 20}, sunday); err == nil {
-				t.Fatalf("total %v accepted", bad)
-			}
-			if _, err := store.UpdateProfile(ctx, more.ID, model.Profile{TotalHours: model.MaxRecordedHours, NightHours: bad}, sunday); err == nil {
-				t.Fatalf("night %v accepted", bad)
-			}
-		}
-		bounded, err := store.GetTracker(ctx, more.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if bounded.Profile.TotalHours != model.MaxRecordedHours || bounded.Profile.NightHours != model.MaxRecordedHours || len(bounded.Profile.HourEntries) != 3 {
-			t.Fatalf("invalid input changed journal: %+v", bounded.Profile)
+		save(model.MaxRecordedHours, model.MaxRecordedHours, sunday.AddDate(0, 0, 2))
+		bounded := tracker().Profile
+		if bounded.TotalHours != model.MaxRecordedHours || bounded.NightHours != model.MaxRecordedHours || len(bounded.HourEntries) != 5 {
+			t.Fatalf("maximum save: %+v", bounded)
 		}
 	})
 }
 
-func TestProfileHoursRejectUnsupportedPrecision(t *testing.T) {
+func TestInvalidProfileHoursLeaveTrackerUnchanged(t *testing.T) {
 	forEachStore(t, func(t *testing.T, store Store) {
 		ctx := context.Background()
 		at := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
@@ -151,52 +121,43 @@ func TestProfileHoursRejectUnsupportedPrecision(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		saved, err := store.UpdateProfile(ctx, driver.ID, model.ProfileChange{TotalHours: 0.1, NightHours: 0.1}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.Profile.TotalHours != 0.1 || saved.Profile.NightHours != 0.1 || len(saved.Profile.HourEntries) != 1 || saved.Profile.HourEntries[0].TotalTenths != 1 || saved.Profile.HourEntries[0].NightTenths != 1 {
+			t.Fatalf("valid tenth did not persist: %+v", saved)
+		}
 		before, err := store.GetTracker(ctx, driver.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, profile := range []model.Profile{
+		if before.Profile.TotalHours != 0.1 || before.Profile.NightHours != 0.1 || len(before.Profile.HourEntries) != 1 {
+			t.Fatalf("valid tenth not stored: %+v", before.Profile)
+		}
+		invalid := []model.ProfileChange{
+			{TotalHours: 1, NightHours: 1.1},
 			{TotalHours: 0.01},
 			{TotalHours: 1.01, NightHours: 0.1},
 			{TotalHours: 1, NightHours: 0.01},
 			{TotalHours: 1, NightHours: 0.15},
 			{TotalHours: math.Nextafter(0.1, 1)},
 			{TotalHours: model.MaxRecordedHours, NightHours: 999.99},
-		} {
+		}
+		for _, bad := range []float64{-1, model.MaxRecordedHours + 0.1, math.Inf(1), math.NaN()} {
+			invalid = append(invalid, model.ProfileChange{TotalHours: bad}, model.ProfileChange{TotalHours: model.MaxRecordedHours, NightHours: bad})
+		}
+		for _, profile := range invalid {
 			if _, err := store.UpdateProfile(ctx, driver.ID, profile, at); err == nil {
-				t.Fatalf("unsupported precision accepted: %+v", profile)
+				t.Fatalf("accepted invalid hours: %+v", profile)
 			}
-			after, err := store.GetTracker(ctx, driver.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(before, after) {
-				t.Fatalf("unsupported precision changed tracker: %+v", after)
-			}
-		}
-		saved, err := store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 0.1, NightHours: 0.1}, at)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if saved.TotalHours != 0.1 || saved.NightHours != 0.1 || len(saved.HourEntries) != 1 || saved.HourEntries[0].TotalTenths != 1 || saved.HourEntries[0].NightTenths != 1 {
-			t.Fatalf("valid tenth did not persist: %+v", saved)
-		}
-		after, err := store.GetTracker(ctx, driver.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if after.Profile.TotalHours != 0.1 || after.Profile.NightHours != 0.1 || len(after.Profile.HourEntries) != 1 {
-			t.Fatalf("valid tenth not stored: %+v", after.Profile)
-		}
-		if _, err := store.UpdateProfile(ctx, driver.ID, model.Profile{TotalHours: 0.11, NightHours: 0.1}, at); err == nil {
-			t.Fatal("unsupported precision accepted after valid save")
 		}
 		unchanged, err := store.GetTracker(ctx, driver.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(after, unchanged) {
-			t.Fatal("rejected precision changed existing valid progress")
+		if !reflect.DeepEqual(before, unchanged) {
+			t.Fatal("rejected save changed existing valid progress")
 		}
 	})
 }
@@ -204,7 +165,7 @@ func TestProfileHoursRejectUnsupportedPrecision(t *testing.T) {
 func TestProfileHoursAcceptEverySupportedTenth(t *testing.T) {
 	for tenths := 0; tenths <= model.MaxRecordedHours*10; tenths++ {
 		hours := float64(tenths) / 10
-		if err := validateProfileHours(model.Profile{TotalHours: hours, NightHours: hours}); err != nil {
+		if err := validateProfileHours(model.ProfileChange{TotalHours: hours, NightHours: hours}); err != nil {
 			t.Fatalf("valid hours %v rejected: %v", hours, err)
 		}
 	}

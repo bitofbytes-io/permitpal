@@ -2,7 +2,6 @@ package handler
 
 import (
 	"testing"
-	"time"
 
 	"github.com/drywaters/permitpal/internal/repository"
 	"github.com/drywaters/permitpal/internal/testdb"
@@ -17,10 +16,10 @@ func forEachBackend(t *testing.T, run func(t *testing.T, backend string)) {
 	}
 }
 
-func validationStore(t *testing.T, backend string, now time.Time) repository.Store {
+func validationStore(t *testing.T, backend string) repository.Store {
 	t.Helper()
 	if backend == "memory" {
-		return repository.NewMemoryStore(now)
+		return repository.NewMemoryStore()
 	}
 	return repository.NewPostgresStore(testdb.NewWithLegacyData(t))
 }

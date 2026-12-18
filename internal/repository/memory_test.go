@@ -13,7 +13,7 @@ import (
 func TestMemoryDriversAreIsolatedAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
-	store := NewMemoryStore(now)
+	store := NewMemoryStore()
 	aiden, err := store.EnsureDriver(ctx, "aiden", now)
 	if err != nil {
 		t.Fatal(err)
@@ -32,12 +32,12 @@ func TestMemoryDriversAreIsolatedAndIdempotent(t *testing.T) {
 		t.Fatalf("new dashboard: %+v", dash)
 	}
 	date := now
-	profile := model.Profile{TotalHours: 12, NightHours: 2, PermitIssueDate: &date}
+	profile := model.ProfileChange{TotalHours: 12, NightHours: 2, PermitIssueDate: &date}
 	saved, err := store.UpdateProfile(ctx, aiden.ID, profile, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := dash.Requirements[0]
+	req := model.RequirementChange{Key: dash.Requirements[0].Key}
 	req.Rating = model.RatingBad
 	req.RatedOn = &date
 	req.Notes = "Practice"
@@ -45,8 +45,8 @@ func TestMemoryDriversAreIsolatedAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	*saved.PermitIssueDate = time.Time{}
-	*savedReq.RatedOn = time.Time{}
+	*saved.Profile.PermitIssueDate = time.Time{}
+	*savedReq.Requirements[0].RatedOn = time.Time{}
 	date = time.Time{}
 	dash, _ = store.GetTracker(ctx, aiden.ID)
 	if dash.Profile.PermitIssueDate.IsZero() || dash.Requirements[0].RatedOn.IsZero() {

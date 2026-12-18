@@ -12,7 +12,6 @@ templ ProgressPanel(dashboard model.Dashboard, savedMessage string) {
 		@LastDriveNudge(dashboard.LastDrive)
 		@hoursGauge("Current hours", "total hours", dashboard.Profile.TotalHours, model.TotalHoursRequired, dashboard.TotalPercent)
 		@hoursGauge("Night hours", "night hours", dashboard.Profile.NightHours, model.NightHoursRequired, dashboard.NightPercent)
-
 		<div class="estimate-sign">
 			@ReadyEstimateSign(dashboard, false)
 			if savedMessage != "" {
@@ -20,14 +19,14 @@ templ ProgressPanel(dashboard model.Dashboard, savedMessage string) {
 			}
 		</div>
 		@MilestoneBadges(dashboard.Milestones)
-        <div class="hour-credit" aria-label="Weekly credited hours">
-            <p>Weekly credited hours: { model.FormatHours(dashboard.HourCredit.TotalHours) } total, including { model.FormatHours(dashboard.HourCredit.NightHours) } night.</p>
-            <p>Up to 10 total hours per Monday–Sunday entry week; night hours count within that limit.</p>
-            if dashboard.HourCredit.UndatedTotal > 0 {
-                <p>Includes { model.FormatHours(dashboard.HourCredit.UndatedTotal) } undated opening hours ({ model.FormatHours(dashboard.HourCredit.UndatedNight) } night). Their weekly credit cannot be verified.</p>
-            }
-            @WeekCreditChart(dashboard.WeekChart)
-        </div>
+		<div class="hour-credit" aria-label="Weekly credited hours">
+			<p>Weekly credited hours: { model.FormatHours(dashboard.HourCredit.TotalHours) } total, including { model.FormatHours(dashboard.HourCredit.NightHours) } night.</p>
+			<p>Up to 10 total hours per Monday–Sunday entry week; night hours count within that limit.</p>
+			if dashboard.HourCredit.UndatedTotal > 0 {
+				<p>Includes { model.FormatHours(dashboard.HourCredit.UndatedTotal) } undated opening hours ({ model.FormatHours(dashboard.HourCredit.UndatedNight) } night). Their weekly credit cannot be verified.</p>
+			}
+			@WeekCreditChart(dashboard.WeekChart)
+		</div>
 	</section>
 }
 
@@ -118,9 +117,13 @@ templ hoursGauge(heading, unit string, hours, required float64, percent int) {
 // the progress panel, so outOfBand refreshes this sign when the last unmet
 // skill changes. The progress-saved message stays outside it.
 templ ReadyEstimateSign(dashboard model.Dashboard, outOfBand bool) {
-	<div id="ready-estimate" class="ready-estimate" if outOfBand {
-		hx-swap-oob="outerHTML"
-	}>
+	<div
+		id="ready-estimate"
+		class="ready-estimate"
+		if outOfBand {
+			hx-swap-oob="outerHTML"
+		}
+	>
 		<h2>Ready estimate</h2>
 		<div class="estimate-face">
 			<div class="calendar-icon" aria-hidden="true"></div>

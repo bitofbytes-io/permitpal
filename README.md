@@ -8,6 +8,8 @@ Repeated unchanged submissions and permit-date-only changes create no hour entry
 
 ## Road-test appointment
 
+Both hour fields are required. Enter `0` to reset a total. Leaving a date blank clears it, while an older form that omits the field preserves the saved date. Editing a form while its save is queued cancels that save. Click Save again to submit the edit. If htmx fails to load, forms still submit by POST and return to the dashboard after a successful save.
+
 The progress form takes an optional road-test appointment date. The dashboard's "What's left" panel counts down to it and warns when the date is before the permit hold ends, or when the 60 total or 10 night credited hours will not be reached by then at the observed pace, including the weekly cap. Without a permit issue date the warnings cannot be checked, so the panel asks for one. A date that has passed shows "Date has passed" without warnings. Leaving the field empty clears the appointment. The warnings are estimates, not a check against the DMV. Migration 008 adds the nullable `app_profile.road_test_date` column. The previous release keeps working on the migrated schema, and rolling the migration back discards saved appointments. No new configuration is needed.
 
 ## Requirements
@@ -29,14 +31,15 @@ Create separate bcrypt credentials. These commands prompt for each password:
 
 ```bash
 umask 077
-htpasswd -cB -C 12 permitpal_users caleb
-htpasswd -B -C 12 permitpal_users aiden
+mkdir -p "$HOME/.config/permitpal"
+htpasswd -cB -C 12 "$HOME/.config/permitpal/permitpal_users" caleb
+htpasswd -B -C 12 "$HOME/.config/permitpal/permitpal_users" aiden
 openssl rand -base64 48
 ```
 
 Use `-c` only for the first account because it replaces the file. Keep the users file private and outside Git. A new username gets a fresh tracker on first login, with zero hours, no permit date, and the 17 road-test skills. Caleb's migrated tracker retains his original 13 skills and history. Migration 001 also seeds that tracker into a new database; migration 006 removes it again when the same goose run created the database and nobody has saved to it, so a new install starts with no drivers.
 
-Mount `permitpal_users` at `/run/secrets/permitpal_users`. With Docker Swarm, create an external secret using `docker secret create permitpal_users permitpal_users` and mount it on every PermitPal replica. Swarm distributes the secret to the hosts running those replicas. Restart or redeploy after credential changes. The application reads credentials at startup; a removed account's cookie is rejected by the updated replicas. Session cookies last 30 days. Logging out signs that driver out on every device, because it advances a per-driver session generation that every cookie must match; cookies issued before generations existed count as generation 0 and stay valid until the driver's next logout. Replicas of a release from before session generations do not check them, so during that rolling update a logout takes full effect once every replica runs the new release.
+Mount `permitpal_users` at `/run/secrets/permitpal_users`. With Docker Swarm, create an external secret using `docker secret create permitpal_users "$HOME/.config/permitpal/permitpal_users"` and mount it on every PermitPal replica. Swarm distributes the secret to the hosts running those replicas. Restart or redeploy after credential changes. The application reads credentials at startup; a removed account's cookie is rejected by the updated replicas. Session cookies last 30 days. Logging out signs that driver out on every device, because it advances a per-driver session generation that every cookie must match; cookies issued before generations existed count as generation 0 and stay valid until the driver's next logout. Replicas of a release from before session generations do not check them, so during that rolling update a logout takes full effect once every replica runs the new release.
 
 Create an untracked `permitpal.env` file:
 
@@ -75,7 +78,7 @@ Usernames must match `^[a-z0-9][a-z0-9_-]{0,31}$`; login trims whitespace and ig
 
 The progress panel shows a badge at 10, 30, 45 and 60 total hours and when night hours reach 10, each dated by the hour entry that crossed the line. Badges follow the recorded cumulative totals shown in the hour gauges, before the weekly credit cap. A correction that drops the totals back below a line removes that badge, and the save that crosses it again gives it the new date. Hours that were already saved before entry dates existed show "Before dates were recorded" instead of a date. Like all entry dates, these are save dates, not actual drive dates.
 
-The save that crosses a milestone also shows a one-time banner. It is part of that save's response only and is not stored, so reloading the page or making another save clears it. Badges are computed from the existing hour journal: there is no migration and no configuration.
+With htmx loaded, the save that crosses a milestone also shows a one-time banner. It is part of that save's response only and is not stored, so reloading the page or making another save clears it. Badges are computed from the existing hour journal: there is no migration and no configuration.
 
 ## Dark colour scheme
 
@@ -118,7 +121,7 @@ make migrate
 ```bash
 docker run --rm --name permitpal --network permitpal \
   --env-file permitpal.env \
-  --mount type=bind,src="$(pwd)/permitpal_users",dst=/run/secrets/permitpal_users,readonly \
+  --mount type=bind,src="$HOME/.config/permitpal/permitpal_users",dst=/run/secrets/permitpal_users,readonly \
   -p 4600:4600 \
   permitpal:local
 ```
@@ -188,4 +191,4 @@ go test -race -count=1 -v ./internal/server -run '^TestDashboardSaveFeedbackInBr
 
 The test uses its own `aiden`/`test-password` fixture and temporary database schema; it needs no production credentials. Leave `PERMITPAL_PLAYWRIGHT_MODULE` unset for ordinary Go test runs to avoid running Chromium twice.
 
-Database tests use isolated temporary schemas and verify migration 003 up/down/up. Use only a disposable database for the test URL. For two-account browser checks, set `PERMITPAL_USERS_FILE` and `SESSION_SECRET` in `local.mk`, then run `make dev`. Sign in as each driver, save hours and a rating, and confirm that the other driver's tracker is unchanged.
+Database tests use isolated temporary schemas to check fresh installation, upgrades with legacy data, compatibility with the previous release, migration locking and recovery after a failed migration. Use only a disposable database for the test URL. For two-account browser checks, set `PERMITPAL_USERS_FILE` and `SESSION_SECRET` in `local.mk`, then run `make dev`. Sign in as each driver, save hours and a rating, and confirm that the other driver's tracker is unchanged.

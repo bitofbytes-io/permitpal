@@ -11,9 +11,6 @@ type Milestone struct {
 	Label   string
 	Reached bool
 	On      *time.Time
-
-	// crossedAt is the instant of the entry that crossed the line.
-	crossedAt time.Time
 }
 
 type milestoneLine struct {
@@ -55,7 +52,6 @@ func Milestones(profile Profile) []Milestone {
 				continue
 			}
 			milestones[i].Reached = true
-			milestones[i].crossedAt = entry.RecordedAt
 			if !entry.RecordedOn.IsZero() {
 				on := entry.RecordedOn
 				milestones[i].On = &on
@@ -65,14 +61,18 @@ func Milestones(profile Profile) []Milestone {
 	return milestones
 }
 
-// NewMilestones filters the saved dashboard's badges to dated crossings
-// stamped by this save. A concurrent save that crossed the line first
-// keeps the celebration, and undated opening balances never earn one.
-func NewMilestones(milestones []Milestone, at time.Time) []Milestone {
+// NewMilestones compares the totals actually changed under the store lock.
+// Two submissions can share a timestamp and only the first earns the badge.
+func NewMilestones(previous, next Profile) []Milestone {
 	var earned []Milestone
-	for _, milestone := range milestones {
-		if milestone.Reached && milestone.On != nil && milestone.crossedAt.Equal(at) {
-			earned = append(earned, milestone)
+	for _, line := range milestoneLines {
+		before, after := previous.TotalHours, next.TotalHours
+		if line.night {
+			before, after = previous.NightHours, next.NightHours
+		}
+		if hourTenths(before) < line.tenths && hourTenths(after) >= line.tenths {
+			on := startOfDay(next.UpdatedAt)
+			earned = append(earned, Milestone{Key: line.key, Label: line.label, Reached: true, On: &on})
 		}
 	}
 	return earned

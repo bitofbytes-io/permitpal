@@ -1,41 +1,42 @@
-// htmx does not swap error responses, so show a rejected save's plain-text
-// message in the form that sent it. The clear-rating button's requests
-// belong to its row. Each form sends one save at a time (hx-sync and
-// hx-disabled-elt on the form), so a second save from the same form is
-// dropped rather than queued. Hours and skill responses both replace
-// the readiness card, so a save from another form waits until the one
-// in flight has been applied. An older response then cannot overwrite
-// a newer change.
+// Saves share the readiness card, so apply one response at a time.
+// hx-sync drops repeated saves on the active form. Other forms stay editable.
 (function () {
 	var forms = "#progress-form, .checklist-row";
-	var inflight = new Set();
-	var waiting = [];
+	var active = null;
+	var waiting = new Map();
 
 	function saveForm(elt) {
 		return elt && elt.closest ? elt.closest(forms) : null;
 	}
 
 	function releaseNext() {
-		// A released save can fail to start: the field was edited
-		// invalid while it waited, or its row was already replaced.
-		// Skip it and keep going, or later saves stay queued.
-		while (inflight.size === 0 && waiting.length > 0) {
-			var next = waiting.shift();
-			if (!next.form.isConnected) {
-				continue;
+		// A detached or invalid form can fail to start. Keep draining until
+		// beforeRequest marks a request in flight or the queue is empty.
+		while (!active && waiting.size > 0) {
+			var [form, issue] = waiting.entries().next().value;
+			waiting.delete(form);
+			if (form.isConnected) {
+				issue(true);
 			}
-			next.issue(true);
 		}
 	}
 
-	function waitingOn(form) {
-		for (var i = 0; i < waiting.length; i++) {
-			if (waiting[i].form === form) {
-				return true;
-			}
-		}
-		return false;
+	function showError(form, message) {
+		var error = form.querySelector(".form-error");
+		error.textContent = message;
+		error.hidden = false;
 	}
+
+	// htmx reads the fields when issueRequest runs. An edit cancels the
+	// queued action so it can never submit a draft the driver hasn't saved.
+	function cancelEditedSave(event) {
+		var form = saveForm(event.target);
+		if (waiting.delete(form)) {
+			showError(form, "Changed since you clicked Save. Save again.");
+		}
+	}
+	document.addEventListener("input", cancelEditedSave);
+	document.addEventListener("change", cancelEditedSave);
 
 	function clearFeedback(form) {
 		var error = form.querySelector(".form-error");
@@ -61,20 +62,31 @@
 	// after the in-flight save's response has been applied.
 	document.addEventListener("htmx:confirm", function (event) {
 		var form = saveForm(event.detail.elt);
-		if (!form || inflight.has(form)) {
+		if (!form || active === form) {
 			return;
 		}
-		// This form is already waiting, and it has no request yet
-		// for hx-sync to drop. Discard the repeat.
-		if (waitingOn(form)) {
-			event.preventDefault();
-			return;
-		}
-		if (inflight.size === 0 && waiting.length === 0) {
+		if (!active && waiting.size === 0) {
 			return;
 		}
 		event.preventDefault();
-		waiting.push({ form: form, issue: event.detail.issueRequest });
+		if (!waiting.has(form)) {
+			clearFeedback(form);
+			waiting.set(form, event.detail.issueRequest);
+		}
+	});
+
+	// htmx forgets the last button when it loses focus. Use the original
+	// submit event so a queued Clear stays a Clear even after another click.
+	document.addEventListener("htmx:configRequest", function (event) {
+		if (!event.detail.elt.matches(".checklist-row")) {
+			return;
+		}
+		var submitter = event.detail.triggeringEvent?.submitter;
+		if (submitter?.name === "clear_rating") {
+			event.detail.formData.set("clear_rating", "true");
+		} else {
+			event.detail.formData.delete("clear_rating");
+		}
 	});
 
 	document.addEventListener("htmx:beforeRequest", function (event) {
@@ -82,17 +94,12 @@
 		if (!form) {
 			return;
 		}
-		if (!inflight.has(form)) {
-			inflight.add(form);
-			// The listener sits on the form that issued the save. htmx
-			// swaps a skill row out of the document before afterRequest,
-			// and a detached node does not bubble to document.
-			form.addEventListener("htmx:afterRequest", function onDone() {
-				form.removeEventListener("htmx:afterRequest", onDone);
-				inflight.delete(form);
-				releaseNext();
-			});
-		}
+		active = form;
+		// A swapped-out row no longer bubbles afterRequest to the document.
+		form.addEventListener("htmx:afterRequest", function () {
+			active = null;
+			releaseNext();
+		}, { once: true });
 		var xhr = event.detail.xhr;
 		clearFeedback(form);
 		// A milestone celebration is one-time: a later successful save, skill
@@ -102,19 +109,15 @@
 		var banner = document.querySelector("#progress-panel .milestone-banner");
 		// htmx handles the response first: it swaps the row on success and
 		// re-enables a rejected row's controls.
-		xhr.addEventListener("load", function () {
+		xhr.addEventListener("loadend", function () {
 			if (xhr.status >= 200 && xhr.status < 300) {
 				if (banner && banner.isConnected) {
 					banner.remove();
 				}
 				return;
 			}
-			if (xhr.status !== 400) {
-				return;
-			}
-			var error = form.querySelector(".form-error");
-			error.textContent = xhr.responseText.trim();
-			error.hidden = error.textContent === "";
+			var message = xhr.status === 400 ? xhr.responseText.trim() : "";
+			showError(form, message || "Couldn’t confirm the save. Check your connection and try again.");
 		});
 	});
 })();
@@ -161,16 +164,13 @@
 		input.setAttribute("aria-label", label || "Mastered date");
 	}
 
-	table.addEventListener("input", function (event) {
-		if (event.target && event.target.name === "rated_on") {
+	function updateDateLabel(event) {
+		if (event.target.name === "rated_on") {
 			showEditedDate(event.target);
 		}
-	});
-	table.addEventListener("change", function (event) {
-		if (event.target && event.target.name === "rated_on") {
-			showEditedDate(event.target);
-		}
-	});
+	}
+	table.addEventListener("input", updateDateLabel);
+	table.addEventListener("change", updateDateLabel);
 
 	function apply(view) {
 		var list = rows();
@@ -192,12 +192,7 @@
 				visible++;
 			}
 		});
-		var sameOrder = list.length === sorted.length;
-		for (var i = 0; sameOrder && i < sorted.length; i++) {
-			if (list[i] !== sorted[i]) {
-				sameOrder = false;
-			}
-		}
+		var sameOrder = list.every(function (row, i) { return row === sorted[i]; });
 		if (!sameOrder) {
 			var focus = document.activeElement;
 			var range = null;

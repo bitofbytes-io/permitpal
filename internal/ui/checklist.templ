@@ -14,6 +14,8 @@ templ RequirementRow(req model.Requirement, savedMessage string) {
 		if masteredOn(req) != "" {
 			data-mastered={ masteredOn(req) }
 		}
+		method="post"
+		action={ "/requirements/" + req.Key }
 		hx-post={ "/requirements/" + req.Key }
 		hx-target={ "#requirement-" + req.Key }
 		hx-swap="outerHTML"
@@ -23,22 +25,23 @@ templ RequirementRow(req model.Requirement, savedMessage string) {
 		<div class="row-number">{ fmt.Sprintf("%d", req.SortOrder) }</div>
 		<div class="skill-title">
 			<h3>{ req.Title }</h3>
-<p class="skill-description">{ req.Description }</p>
-            <button class="clear-rating" type="button" aria-label={ "Clear rating for " + req.Title }
-                hx-post={ "/requirements/" + req.Key } hx-include="closest form" hx-vals='{"clear_rating":"true"}'>Clear rating</button>
+			<p class="skill-description">{ req.Description }</p>
+			<!-- Enter in a text field must save, never clear the rating. -->
+			<button type="submit" hidden></button>
+			<button class="clear-rating" type="submit" name="clear_rating" value="true" aria-label={ "Clear rating for " + req.Title }>Clear rating</button>
 		</div>
-        <label class="status-cell status-cell--bad">
-            <span class="sr-only">Bad</span>
-            <input type="radio" name="rating" value="bad" checked?={ req.Rating == model.RatingBad }/>
-        </label>
-        <label class="status-cell status-cell--fair">
-            <span class="sr-only">Fair</span>
-            <input type="radio" name="rating" value="fair" checked?={ req.Rating == model.RatingFair }/>
-        </label>
-        <label class="status-cell status-cell--good">
-            <span class="sr-only">Good</span>
-            <input type="radio" name="rating" value="good" checked?={ req.Rating == model.RatingGood }/>
-        </label>
+		<label class="status-cell status-cell--bad">
+			<span class="sr-only">Bad</span>
+			<input type="radio" name="rating" value="bad" checked?={ req.Rating == model.RatingBad }/>
+		</label>
+		<label class="status-cell status-cell--fair">
+			<span class="sr-only">Fair</span>
+			<input type="radio" name="rating" value="fair" checked?={ req.Rating == model.RatingFair }/>
+		</label>
+		<label class="status-cell status-cell--good">
+			<span class="sr-only">Good</span>
+			<input type="radio" name="rating" value="good" checked?={ req.Rating == model.RatingGood }/>
+		</label>
 		if status := masteredStatus(req); status != "" {
 			<label class="date-field mastered-status">
 				<span class="mastered-status-text" aria-hidden="true">{ status }</span>

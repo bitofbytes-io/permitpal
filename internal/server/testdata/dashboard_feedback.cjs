@@ -46,12 +46,11 @@ async function until(check) {
 
 async function captureScreenshots(page, suffix = "") {
   const dir = process.env.PERMITPAL_BROWSER_SCREENSHOT_DIR;
-  if (!dir) return;
   const prefix = dir + "/" + new URL(baseURL).port + suffix;
   const desktop = page.viewportSize();
-  await page.screenshot({ path: prefix + "-desktop.png", fullPage: true });
+  if (dir) await page.screenshot({ path: prefix + "-desktop.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: prefix + "-mobile.png", fullPage: true });
+  if (dir) await page.screenshot({ path: prefix + "-mobile.png", fullPage: true });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "mobile page overflows");
   await page.setViewportSize(desktop);
 }
@@ -78,7 +77,12 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     });
 
     await page.goto(baseURL + "/login");
-    await page.getByLabel("Username").fill("aiden");
+    const username = page.getByLabel("Username");
+    await username.fill("aiden");
+    // Simulate a focusable password-manager control inserted after Username.
+    await username.evaluate((el) => el.after(document.createElement("button")));
+    await username.press("Tab");
+    assert.equal(await page.getByLabel("Password").evaluate((el) => el === document.activeElement), true);
     await page.getByLabel("Password").fill("test-password");
     await Promise.all([page.waitForURL(baseURL + "/"), page.getByRole("button", { name: "Sign in" }).click()]);
     await page.waitForFunction(() => window.htmx);
@@ -120,6 +124,30 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.equal(await page.locator("#total_hours").inputValue(), "61.0");
       assert.equal(await page.locator("#night_hours").inputValue(), "21.0");
       assert.match(await credit.innerText(), /11.0 total, including 11.0 night/);
+      // A missing script must not turn a save into a GET containing notes.
+      await page.route("**/static/htmx.min.js", (route) => route.abort());
+      await page.reload();
+      assert.equal(await page.evaluate(() => !!window.htmx), false);
+      const skill = page.locator("#requirement-quick-stop");
+      const notes = skill.locator("[name=notes]");
+      const nativeSave = async (path, action) => {
+        const [response] = await Promise.all([
+          page.waitForResponse((res) => res.url() === baseURL + path && res.request().method() === "POST"),
+          page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame()),
+          action(),
+        ]);
+        assert.equal(response.status(), 303);
+        assert.equal(page.url(), baseURL + "/");
+      };
+      await skill.locator("input[value=good]").check();
+      await notes.fill("Native edit");
+      await nativeSave("/requirements/quick-stop", () => notes.press("Enter"));
+      assert.equal(await notes.inputValue(), "Native edit");
+      assert.equal(await skill.locator("input[value=good]").isChecked(), true);
+      await nativeSave("/requirements/quick-stop", () => skill.locator(".clear-rating").click());
+      assert.equal(await skill.locator("input:checked").count(), 0);
+      assert.equal(await notes.inputValue(), "Native edit");
+      await nativeSave("/profile", () => progress.locator("button").click());
       assert.deepEqual(problems, []);
       return;
     }
@@ -228,12 +256,13 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     assert.equal(await page.evaluate(() => window.injected), undefined);
     await page.unrouteAll();
 
-    // Only 400 bodies are shown; other failures keep their existing behavior.
+    // Only 400 bodies are shown. Other failures use safe, form-local text.
+    const failed = ["Couldn’t confirm the save. Check your connection and try again."];
     await page.route("**/requirements/quick-stop", (route) =>
       route.fulfill({ status: 500, contentType: "text/plain; charset=utf-8", body: "Unable to save requirement\n" }),
     );
     await update(other, "Quick stop");
-    assert.deepEqual(await alerts(other), []);
+    assert.deepEqual(await alerts(other), failed);
     await page.unrouteAll();
 
     // A row sends one save at a time, so an update and a clear never race on
@@ -415,7 +444,6 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     await other.locator("input[value=good]").check();
     await other.locator("[name=rated_on]").fill("2025-06-01");
     await other.getByRole("button", { name: "Update Quick stop" }).click();
-    await page.waitForTimeout(200);
     assert.equal(await page.evaluate(() => window.sent), sentDuringHold, "a skill save was sent while an hours save was in flight");
     assert.equal(held.length, 1);
     assert.match(await cardText(), /Quick stop/);
@@ -433,9 +461,8 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     assert.deepEqual(await statuses(other), ["Saved"]);
     await page.unrouteAll();
 
-    // A queued hours save is edited invalid before it starts, with another
-    // skill save behind it. The invalid save must not keep that skill save
-    // queued forever. A second click on the waiting hours form is dropped.
+    // Editing queued saves cancels them without losing the draft or
+    // blocking another row. Even a valid change needs a new click.
     held = [];
     await page.route("**/requirements/backing", (route) => {
       held.push(route);
@@ -449,18 +476,38 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     await page.locator("#total_hours").fill("7");
     await progressForm.getByRole("button", { name: "Save progress" }).click();
     await progressForm.getByRole("button", { name: "Save progress" }).click();
-    await page.locator("#total_hours").fill("1000.1");
+    const changed = ["Changed since you clicked Save. Save again."];
+    await page.locator("#total_hours").fill("7.5");
+    assert.deepEqual(await alerts(progressForm), changed);
+    await other.locator(".clear-rating").click();
+    await otherNotes.fill("New draft");
+    assert.deepEqual(await alerts(other), changed);
+    await row.locator(".row-save").click();
+    await row.locator("[name=notes]").fill("Unsent draft");
+    assert.deepEqual(await alerts(row), changed);
+    // A queued Clear must still clear after focus moves to the next row.
+    const parking = page.locator("#requirement-parking");
+    await parking.locator("input[value=bad]").check();
+    await parking.locator(".clear-rating").click();
     const following = page.locator("#requirement-following");
     await following.locator("input[value=fair]").check();
     await following.locator("[name=rated_on]").fill("2025-07-02");
     await following.getByRole("button", { name: "Update Following" }).click();
-    await page.waitForTimeout(200);
     assert.equal(await page.evaluate(() => window.sent), sentBeforeQueue, "a queued save was sent while another save was in flight");
-    await settle(page, () => held.shift().continue(), 2);
-    assert.equal(await page.evaluate(() => window.sent), sentBeforeQueue + 1, "a save behind a halted request stayed queued");
+    await settle(page, () => held.shift().continue(), 3);
+    assert.equal(await parking.locator("input:checked").count(), 0, "queued clear was lost");
+    assert.equal(await page.evaluate(() => window.sent), sentBeforeQueue + 2, "a save behind a halted request stayed queued");
     assert.equal(held.length, 0);
     assert.deepEqual(await statuses(following), ["Saved"]);
-    assert.equal(await page.locator("#total_hours").inputValue(), "1000.1");
+    assert.equal(await page.locator("#total_hours").inputValue(), "7.5");
+    assert.equal(await otherNotes.inputValue(), "New draft");
+    assert.equal(await row.locator("[name=notes]").inputValue(), "Unsent draft");
+    await page.reload();
+    await page.waitForFunction(() => window.htmx);
+    assert.equal(await page.locator("#total_hours").inputValue(), "6.0");
+    assert.equal(await other.locator("input[value=good]").isChecked(), true);
+    assert.notEqual(await otherNotes.inputValue(), "New draft");
+    assert.notEqual(await row.locator("[name=notes]").inputValue(), "Unsent draft");
     await page.locator("#total_hours").fill("6");
     await page.unrouteAll();
 
@@ -487,6 +534,8 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
         await page.unrouteAll();
         await page.route("**/requirements/quick-stop", (route) => route.abort());
         await update(other, "Quick stop");
+        assert.deepEqual(await alerts(other), failed);
+        assert.equal(await otherNotes.inputValue(), "After the celebration");
         assert.equal(await panel.locator(".milestone-banner").count(), 1, "a failed save removed the milestone banner");
         await page.unrouteAll();
         await update(other, "Quick stop");

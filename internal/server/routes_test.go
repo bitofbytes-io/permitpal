@@ -15,7 +15,7 @@ import (
 	"github.com/drywaters/permitpal/internal/repository"
 )
 
-func TestAuthenticatedDashboardAndHTMXUpdates(t *testing.T) {
+func TestAuthenticatedDashboardAndNativeUpdates(t *testing.T) {
 	ts := newTestServer(t)
 	defer ts.Close()
 
@@ -43,9 +43,9 @@ func TestAuthenticatedDashboardAndHTMXUpdates(t *testing.T) {
 		"notes":    {"Clean mirror checks."},
 	}
 	res := doPostForm(t, client, ts.URL+"/requirements/use-of-lane", update)
-	row := readBody(t, res)
-	if !strings.Contains(row, "Good") || !strings.Contains(row, "Clean mirror checks.") {
-		t.Fatalf("requirement partial missing updated content: %s", row)
+	row := regexp.MustCompile(`(?s)<form[^>]*id="requirement-use-of-lane".*?</form>`).FindString(readBody(t, res))
+	if !regexp.MustCompile(`<input[^>]*value="good"[^>]*\bchecked\b`).MatchString(row) || !strings.Contains(row, "Clean mirror checks.") {
+		t.Fatalf("saved requirement missing updated content: %s", row)
 	}
 
 	progress := url.Values{
@@ -57,7 +57,7 @@ func TestAuthenticatedDashboardAndHTMXUpdates(t *testing.T) {
 	res = doPostForm(t, client, ts.URL+"/profile", progress)
 	panel := readBody(t, res)
 	if !strings.Contains(panel, "42.5 total hours") || !strings.Contains(panel, "8.5 night hours") {
-		t.Fatalf("progress partial missing updated values: %s", panel)
+		t.Fatalf("saved progress missing updated values: %s", panel)
 	}
 }
 

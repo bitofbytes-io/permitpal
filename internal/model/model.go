@@ -23,6 +23,9 @@ const (
 	ChartWeeks = 12
 )
 
+// RecordedHoursPattern matches the 1,000-hour cumulative input ceiling.
+const RecordedHoursPattern = `(1000(\.0)?|[0-9]{1,3}(\.[0-9])?|\.[0-9])`
+
 type Driver struct {
 	ID          int64
 	Username    string
@@ -44,14 +47,35 @@ type Profile struct {
 	PermitIssueDate *time.Time
 	// RoadTestDate is the optional road-test appointment date.
 	RoadTestDate *time.Time
-	// KeepRoadTestDate is set only on a profile passed to UpdateProfile. It
-	// tells the store to leave the stored appointment as it is, decided under
-	// the store's own lock, instead of writing RoadTestDate. Stores never set it.
-	KeepRoadTestDate bool
-	TotalHours       float64
-	NightHours       float64
-	UpdatedAt        time.Time
-	HourEntries      []HourEntry
+	TotalHours   float64
+	NightHours   float64
+	UpdatedAt    time.Time
+	HourEntries  []HourEntry
+}
+
+// ProfileChange contains only writable fields. Older forms can omit a date,
+// which is different from submitting a blank date to clear it.
+type ProfileChange struct {
+	TotalHours, NightHours                float64
+	PermitIssueDate, RoadTestDate         *time.Time
+	KeepPermitIssueDate, KeepRoadTestDate bool
+}
+
+func (c ProfileChange) Apply(previous Profile, at time.Time) Profile {
+	if c.KeepPermitIssueDate {
+		c.PermitIssueDate = previous.PermitIssueDate
+	}
+	if c.KeepRoadTestDate {
+		c.RoadTestDate = previous.RoadTestDate
+	}
+	next := Profile{
+		TotalHours: c.TotalHours, NightHours: c.NightHours,
+		PermitIssueDate: c.PermitIssueDate, RoadTestDate: c.RoadTestDate,
+		UpdatedAt: at,
+	}
+	entries := reconciledHourEntries(previous, at)
+	next.HourEntries = appendIfChanged(entries, next, at, startOfDay(at))
+	return next
 }
 
 // Tracker is one driver's stored progress: hours, permit date and skill ratings.
@@ -71,7 +95,7 @@ func ParseDate(value string, loc *time.Location) (*time.Time, error) {
 	if value == "" {
 		return nil, nil
 	}
-	t, err := time.ParseInLocation("2006-01-02", value, loc)
+	t, err := time.ParseInLocation(time.DateOnly, value, loc)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +106,7 @@ func DateValue(date *time.Time) string {
 	if date == nil {
 		return ""
 	}
-	return date.Format("2006-01-02")
+	return date.Format(time.DateOnly)
 }
 
 func DisplayDate(date *time.Time) string {
@@ -98,6 +122,11 @@ func DisplayDate(date *time.Time) string {
 func startOfDay(t time.Time) time.Time {
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// Both inputs are UTC calendar midnights. Sub saturates beyond 292 years.
+func daysBetween(start, end time.Time) int {
+	return int((end.Unix() - start.Unix()) / 86400)
 }
 
 // addMonths moves a UTC-midnight date forward by calendar months, clamping

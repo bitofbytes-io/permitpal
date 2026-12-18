@@ -26,7 +26,12 @@ func NewAuthHandler(authManager *auth.Manager, store repository.Store, limiter *
 }
 
 func (h *AuthHandler) LoginPage(w http.ResponseWriter, r *http.Request) {
-	if _, ok, _ := middleware.SessionDriver(r, h.auth, h.store); ok {
+	_, ok, err := middleware.SessionDriver(r, h.auth, h.store)
+	if err != nil {
+		middleware.ServerError(w, r, "Unable to load driver", err)
+		return
+	}
+	if ok {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -40,7 +45,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		render(w, r, ui.LoginPage("Could not read that login. Try again.", ""))
 		return
 	}
-	username := auth.NormalizeUsername(r.FormValue("username"))
+	submitted := r.PostForm.Get("username")
+	username := auth.NormalizeUsername(submitted)
 	clientIP, ipVerified := middleware.VerifiedClientIP(r)
 	limitIP := ""
 	if ipVerified {
@@ -58,19 +64,17 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("login failed", append([]any{"reason", metrics.LoginRateLimited}, logAttrs...)...)
 		metrics.LoginFailure(metrics.LoginRateLimited)
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		renderStatus(w, r, http.StatusTooManyRequests, ui.LoginPage("Too many failed login attempts. Try again later.", r.FormValue("username")))
+		renderStatus(w, r, http.StatusTooManyRequests, ui.LoginPage("Too many failed login attempts. Try again later.", submitted))
 		return
 	}
-	if !validUsername {
-		slog.Info("login failed", append([]any{"reason", metrics.LoginInvalidUsername}, logAttrs...)...)
-		metrics.LoginFailure(metrics.LoginInvalidUsername)
-		render(w, r, ui.LoginPage("That username and password did not match.", r.FormValue("username")))
-		return
-	}
-	if !h.auth.CheckCredentials(username, r.FormValue("password")) {
-		slog.Info("login failed", append([]any{"reason", metrics.LoginInvalidPassword}, logAttrs...)...)
-		metrics.LoginFailure(metrics.LoginInvalidPassword)
-		render(w, r, ui.LoginPage("That username and password did not match.", r.FormValue("username")))
+	if !validUsername || !h.auth.CheckCredentials(username, r.PostForm.Get("password")) {
+		reason := metrics.LoginInvalidPassword
+		if !validUsername {
+			reason = metrics.LoginInvalidUsername
+		}
+		slog.Info("login failed", append([]any{"reason", reason}, logAttrs...)...)
+		metrics.LoginFailure(reason)
+		render(w, r, ui.LoginPage("That username and password did not match.", submitted))
 		return
 	}
 	h.limiter.Succeed(limitIP, username)

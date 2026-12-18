@@ -20,10 +20,16 @@ type Store interface {
 	// equals generation, so a stale cookie cannot end newer sessions.
 	EndSessions(ctx context.Context, username string, generation int64) error
 	GetTracker(ctx context.Context, driverID int64) (model.Tracker, error)
-	UpdateProfile(ctx context.Context, driverID int64, profile model.Profile, recordedAt time.Time) (model.Profile, error)
-	UpdateRequirement(ctx context.Context, driverID int64, req model.Requirement) (model.Requirement, error)
+	UpdateProfile(ctx context.Context, driverID int64, change model.ProfileChange, recordedAt time.Time) (ProfileSave, error)
+	UpdateRequirement(ctx context.Context, driverID int64, change model.RequirementChange) (model.Tracker, error)
 	// Ping reports whether the backing database is reachable.
 	Ping(ctx context.Context) error
+}
+
+// ProfileSave includes the tracker as of this write and only badges earned by it.
+type ProfileSave struct {
+	model.Tracker
+	Celebrations []model.Milestone
 }
 
 type CloseFunc func()
@@ -54,7 +60,7 @@ var defaultPostgresInit = postgresInit{
 func NewStore(ctx context.Context, cfg *config.Config) (Store, CloseFunc, error) {
 	switch cfg.DataStore {
 	case config.DataStoreMemory:
-		return NewMemoryStore(time.Now()), func() {}, nil
+		return NewMemoryStore(), func() {}, nil
 	case config.DataStorePostgres:
 		return newPostgresStore(ctx, cfg.DatabaseURL, defaultPostgresInit)
 	default:
@@ -88,7 +94,7 @@ func newPostgresStore(ctx context.Context, databaseURL string, steps postgresIni
 }
 
 // Both backends reject invalid cumulative values before integer conversion.
-func validateProfileHours(profile model.Profile) error {
+func validateProfileHours(profile model.ProfileChange) error {
 	for _, hours := range []float64{profile.TotalHours, profile.NightHours} {
 		if math.IsNaN(hours) || math.IsInf(hours, 0) || hours < 0 || hours > model.MaxRecordedHours {
 			return fmt.Errorf("recorded hours must be finite and between 0 and %d", model.MaxRecordedHours)

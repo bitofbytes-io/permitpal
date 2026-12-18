@@ -6,11 +6,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/drywaters/permitpal/internal/testmetrics"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -19,11 +19,7 @@ import (
 func testRouter() http.Handler {
 	r := chi.NewRouter()
 	r.Use(Middleware)
-	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	r.Get("/drivers/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	r.Route("/requirements", func(r chi.Router) {
-		r.Post("/{key}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnprocessableEntity) })
-	})
 	return r
 }
 
@@ -34,56 +30,24 @@ func serve(t *testing.T, h http.Handler, method, target string) *httptest.Respon
 	return rec
 }
 
-func scrape(t *testing.T, h http.Handler) string {
-	t.Helper()
-	rec := serve(t, h, http.MethodGet, "/metrics")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /metrics = %d, want 200", rec.Code)
-	}
-	return rec.Body.String()
-}
-
-// seriesValue returns the sample value of series in a text exposition, or 0
-// when the series is absent.
-func seriesValue(body, series string) float64 {
-	for _, line := range strings.Split(body, "\n") {
-		if value, ok := strings.CutPrefix(line, series+" "); ok {
-			parsed, err := strconv.ParseFloat(value, 64)
-			if err != nil {
-				return -1
-			}
-			return parsed
-		}
-	}
-	return 0
-}
-
-func TestMetricsExposeREDAndDomainSeriesWithRoutePatterns(t *testing.T) {
+func TestMiddlewareRecordsMethodsAndDurationByRoute(t *testing.T) {
 	// The collectors are package-wide, so compare counts before and after
 	// rather than absolute totals; repeated runs (-count=2) then still pass.
 	h := Handler(NewRegistry())
-	before := scrape(t, h)
+	before := testmetrics.Scrape(t, h)
 
 	router := testRouter()
 	serve(t, router, http.MethodGet, "/drivers/42?token=secret")
 	serve(t, router, http.MethodGet, "/drivers/43")
-	serve(t, router, http.MethodPost, "/requirements/parallel-parking")
-	serve(t, router, http.MethodGet, "/no/such/page")
 	serve(t, router, "BREW", "/drivers/44")
-	serve(t, router, http.MethodGet, "/health")
-	LoginFailure(LoginInvalidPassword)
 
-	body := scrape(t, h)
+	body := testmetrics.Scrape(t, h)
 	for series, delta := range map[string]float64{
 		`http_requests_total{code="200",method="GET",route="/drivers/{id}"}`:                 2,
-		`http_requests_total{code="422",method="POST",route="/requirements/{key}"}`:          1,
-		`http_requests_total{code="404",method="GET",route="unmatched"}`:                     1,
 		`http_requests_total{code="405",method="OTHER",route="unmatched"}`:                   1,
 		`http_request_duration_seconds_count{code="200",method="GET",route="/drivers/{id}"}`: 2,
-		`permitpal_login_failures_total{reason="invalid_password"}`:                          1,
-		`permitpal_login_failures_total{reason="rate_limited"}`:                              0,
 	} {
-		if got := seriesValue(body, series) - seriesValue(before, series); got != delta {
+		if got := testmetrics.Value(body, series) - testmetrics.Value(before, series); got != delta {
 			t.Errorf("%s increased by %v, want %v", series, got, delta)
 		}
 	}
@@ -97,7 +61,7 @@ func TestMetricsExposeREDAndDomainSeriesWithRoutePatterns(t *testing.T) {
 			t.Errorf("/metrics is missing %q", want)
 		}
 	}
-	for _, raw := range []string{"/drivers/42", "/drivers/43", "parallel-parking", "/no/such/page", "token", "/health"} {
+	for _, raw := range []string{"/drivers/42", "/drivers/43", "token"} {
 		if strings.Contains(body, raw) {
 			t.Errorf("/metrics contains raw path or query %q", raw)
 		}
@@ -122,7 +86,7 @@ func TestPoolCollectorExportsPoolStats(t *testing.T) {
 	}
 	defer pool.Close()
 
-	body := scrape(t, Handler(NewRegistry(NewPoolCollector(pool))))
+	body := testmetrics.Scrape(t, Handler(NewRegistry(NewPoolCollector(pool))))
 	for _, want := range []string{
 		"pgxpool_max_conns 7",
 		"pgxpool_acquired_conns 0",
