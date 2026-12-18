@@ -75,20 +75,6 @@
 		}
 	});
 
-	// htmx forgets the last button when it loses focus. Use the original
-	// submit event so a queued Clear stays a Clear even after another click.
-	document.addEventListener("htmx:configRequest", function (event) {
-		if (!event.detail.elt.matches(".checklist-row")) {
-			return;
-		}
-		var submitter = event.detail.triggeringEvent?.submitter;
-		if (submitter?.name === "clear_rating") {
-			event.detail.formData.set("clear_rating", "true");
-		} else {
-			event.detail.formData.delete("clear_rating");
-		}
-	});
-
 	document.addEventListener("htmx:beforeRequest", function (event) {
 		var form = saveForm(event.detail.elt);
 		if (!form) {

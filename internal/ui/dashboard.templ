@@ -33,7 +33,7 @@ templ DashboardPage(dashboard model.Dashboard) {
 						<aside class="dashboard-side" aria-label="Progress controls">
 							<section class="side-panel">
 								<h2>Update progress</h2>
-								@ProgressForm(dashboard)
+								@ProgressForm(dashboard.Profile, FormState{Username: dashboard.Driver.Username})
 							</section>
 							@PracticeFocus(dashboard, false)
 							@WhatsLeft(dashboard, false)

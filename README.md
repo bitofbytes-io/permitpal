@@ -8,7 +8,9 @@ Repeated unchanged submissions and permit-date-only changes create no hour entry
 
 ## Road-test appointment
 
-Both hour fields are required. Enter `0` to reset a total. Leaving a date blank clears it, while an older form that omits the field preserves the saved date. Editing a form while its save is queued cancels that save. Click Save again to submit the edit. If htmx fails to load, forms still submit by POST. Validation errors keep the draft editable. Successful saves return to the dashboard.
+Both hour fields are required. Enter `0` to reset a total. Leaving a date blank clears it, while an older form that omits the field preserves the saved date. Editing a form while its save is queued cancels that save. Click Save again to submit the edit. If htmx fails to load, forms still submit by POST. Validation errors keep the draft editable. Successful saves return to the dashboard. Reload the dashboard if you switch accounts in another tab.
+
+Native forms post to `/save/profile` and `/save/requirements/{key}`. During the first rolling deploy or a rollback, a previous replica can return 404 on those paths. It cannot commit a save and return a partial page. If this happens, reload the dashboard after the rollout and submit again. The existing htmx routes stay available throughout.
 
 The progress form takes an optional road-test appointment date. The dashboard's "What's left" panel counts down to it and warns when the date is before the permit hold ends, or when the 60 total or 10 night credited hours will not be reached by then at the observed pace, including the weekly cap. Without a permit issue date the warnings cannot be checked, so the panel asks for one. A date that has passed shows "Date has passed" without warnings. Leaving the field empty clears the appointment. The warnings are estimates, not a check against the DMV. Migration 008 adds the nullable `app_profile.road_test_date` column. The previous release keeps working on the migrated schema, and rolling the migration back discards saved appointments. No new configuration is needed.
 

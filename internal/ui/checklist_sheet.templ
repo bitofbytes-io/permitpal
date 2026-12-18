@@ -15,7 +15,7 @@ templ ChecklistSheet(dashboard model.Dashboard) {
 			<button type="button" data-checklist-view="recent" aria-pressed="false">Recently mastered</button>
 		</div>
 		<p id="checklist-empty" class="checklist-empty" hidden>No skills are mastered yet.</p>
-		@RequirementTable(dashboard.Requirements)
+		@RequirementTable(dashboard.Requirements, FormState{Username: dashboard.Driver.Username})
 		<div class="checklist-reference">
 			<span>Skills from the NCDMV Level 2 road test score sheet.</span>
 			<a href="https://www.ncdot.gov/dmv/license-id/driver-licenses/new-drivers/Pages/level2.aspx" target="_blank" rel="noopener noreferrer">Learn more</a>
@@ -23,7 +23,7 @@ templ ChecklistSheet(dashboard model.Dashboard) {
 	</div>
 }
 
-templ RequirementTable(requirements []model.Requirement) {
+templ RequirementTable(requirements []model.Requirement, form FormState) {
 	<div class="checklist-table" aria-label="Driving skills">
 		<div class="checklist-head" role="row">
 			<span>#</span>
@@ -36,7 +36,7 @@ templ RequirementTable(requirements []model.Requirement) {
 			<span class="save-column">OK</span>
 		</div>
 		for _, req := range requirements {
-			@RequirementRow(req, "")
+			@RequirementRow(req, "", form)
 		}
 	</div>
 }

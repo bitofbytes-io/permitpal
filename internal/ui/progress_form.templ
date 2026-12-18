@@ -8,20 +8,15 @@ import (
 
 // ProgressForm is the sidebar form that records total hours, night hours and
 // the permit issue date. Its response replaces #progress-panel.
-templ ProgressForm(dashboard model.Dashboard) {
-	{{ p := dashboard.Profile }}
-	@ProgressFields(model.FormatHours(p.TotalHours), model.FormatHours(p.NightHours), model.DateValue(p.PermitIssueDate), model.DateValue(p.RoadTestDate))
-}
-
-// ProgressFields can display the original, unparsed values after a rejected POST.
-templ ProgressFields(total, night, permit, appointment string) {
-	<form id="progress-form" class="progress-form" method="post" action="/profile" hx-post="/profile" hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="#progress-form button, #progress-form input">
-		@hourInput("total_hours", "Total hours", total)
-		@hourInput("night_hours", "Night hours", night)
+templ ProgressForm(profile model.Profile, form FormState) {
+	<form id="progress-form" class="progress-form" method="post" action="/save/profile" hx-post="/profile" hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="#progress-form button, #progress-form input">
+		<input type="hidden" name="form_driver" value={ form.Username }/>
+		@hourInput("total_hours", "Total hours", form.value("total_hours", model.FormatHours(profile.TotalHours)))
+		@hourInput("night_hours", "Night hours", form.value("night_hours", model.FormatHours(profile.NightHours)))
 		<label for="permit_issue_date">Permit issue date</label>
-		<input id="permit_issue_date" name="permit_issue_date" type="date" value={ permit }/>
+		<input id="permit_issue_date" name="permit_issue_date" type="date" disabled?={ form.omitted("permit_issue_date") } value={ form.value("permit_issue_date", model.DateValue(profile.PermitIssueDate)) }/>
 		<label for="road_test_date">Road test appointment (optional)</label>
-		<input id="road_test_date" name="road_test_date" type="date" value={ appointment }/>
+		<input id="road_test_date" name="road_test_date" type="date" disabled?={ form.omitted("road_test_date") } value={ form.value("road_test_date", model.DateValue(profile.RoadTestDate)) }/>
 		<p class="entry-note">Keep recording current totals beyond 60 total and 10 night hours when needed. Increases count in the Monday–Sunday week saved, using the entry date rather than the drive date. Corrections remove the newest matching hours first.</p>
 		<button type="submit">Save progress</button>
 		<p class="form-error" role="alert" hidden></p>

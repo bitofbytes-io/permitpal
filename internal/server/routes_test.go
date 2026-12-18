@@ -72,6 +72,22 @@ func TestAuthenticatedDashboardAndNativeUpdates(t *testing.T) {
 	if res.StatusCode != http.StatusBadRequest || !strings.Contains(retry, `value="fair" checked`) || !strings.Contains(retry, `value="2099-05-03"`) || !strings.Contains(retry, "Clean mirror checks.") {
 		t.Fatalf("skill retry missing draft or saved notes: %s", retry)
 	}
+	if !strings.Contains(retry, `name="form_driver" value="aiden"`) || !strings.Contains(retry, `name="notes" disabled`) {
+		t.Fatal("retry lost the driver identity or made omitted notes writable")
+	}
+
+	// A sign-in in a different tab changes the cookie for every open form.
+	signIn(t, client, ts.URL, "caleb")
+	for path, form := range map[string]url.Values{
+		"/save/profile":                  progress,
+		"/save/requirements/use-of-lane": update,
+	} {
+		form.Set("form_driver", "aiden")
+		res = doPostForm(t, client, ts.URL+path, form)
+		if body := readBody(t, res); res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "signed-in driver changed") {
+			t.Errorf("%s accepted a stale draft: %d", path, res.StatusCode)
+		}
+	}
 }
 
 type unreachableStore struct{ repository.Store }

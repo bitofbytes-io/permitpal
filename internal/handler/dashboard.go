@@ -44,14 +44,23 @@ func localDay(now time.Time) time.Time {
 
 // Dashboard controls are single-valued. Never substitute query parameters
 // for a missing field or guess which of two submitted values was intended.
-func readDashboardForm(r *http.Request) bool {
+func readDashboardForm(w http.ResponseWriter, r *http.Request, driver model.Driver) bool {
 	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Unable to read form", http.StatusBadRequest)
 		return false
 	}
 	for _, values := range r.PostForm {
 		if len(values) != 1 {
+			http.Error(w, "Submit one value per field", http.StatusBadRequest)
 			return false
 		}
+	}
+	// A tab can outlive the account that opened it. The session determines
+	// whose data we can access. This field only detects a stale form. Older
+	// htmx forms on the original routes did not include it.
+	if (r.PostForm.Has("form_driver") || strings.HasPrefix(r.URL.Path, "/save/")) && r.PostForm.Get("form_driver") != driver.Username {
+		http.Error(w, "The signed-in driver changed. Reload the dashboard before saving.", http.StatusBadRequest)
+		return false
 	}
 	return true
 }
@@ -71,8 +80,7 @@ func (h *DashboardHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	driver, _ := middleware.DriverFromContext(r.Context())
 	recordedAt := h.localNow()
-	if !readDashboardForm(r) {
-		http.Error(w, "Unable to read progress form", http.StatusBadRequest)
+	if !readDashboardForm(w, r, driver) {
 		return
 	}
 	totalHours, err := parseHours(r.PostForm.Get("total_hours"))
@@ -132,8 +140,7 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 
 func (h *DashboardHandler) UpdateRequirement(w http.ResponseWriter, r *http.Request) {
 	driver, _ := middleware.DriverFromContext(r.Context())
-	if !readDashboardForm(r) {
-		http.Error(w, "Unable to read requirement form", http.StatusBadRequest)
+	if !readDashboardForm(w, r, driver) {
 		return
 	}
 	now := h.localNow()
@@ -208,23 +215,10 @@ func (h *DashboardHandler) rejectSave(w http.ResponseWriter, r *http.Request, me
 		middleware.ServerError(w, r, "Unable to load dashboard", err)
 		return
 	}
-	form := r.PostForm
-	value := func(field, stored string) string {
-		if form.Has(field) {
-			return form.Get(field)
-		}
-		return stored
-	}
+	form := ui.FormState{Username: driver.Username, Draft: r.PostForm}
 	key := chi.URLParam(r, "key")
 	if key == "" {
-		p := tracker.Profile
-		fields := ui.ProgressFields(
-			value("total_hours", model.FormatHours(p.TotalHours)),
-			value("night_hours", model.FormatHours(p.NightHours)),
-			value("permit_issue_date", model.DateValue(p.PermitIssueDate)),
-			value("road_test_date", model.DateValue(p.RoadTestDate)),
-		)
-		renderStatus(w, r, http.StatusBadRequest, ui.SaveError(message, fields))
+		renderStatus(w, r, http.StatusBadRequest, ui.SaveError(message, ui.ProgressForm(tracker.Profile, form)))
 		return
 	}
 	req, ok := model.RequirementByKey(tracker.Requirements, key)
@@ -232,17 +226,13 @@ func (h *DashboardHandler) rejectSave(w http.ResponseWriter, r *http.Request, me
 		http.NotFound(w, r)
 		return
 	}
-	req.Notes = value("notes", req.Notes)
-	if rating, valid := model.ParseRating(form.Get("rating")); form.Has("rating") && valid {
-		req.Rating = rating
-	}
-	if form.Has("rated_on") {
-		req.RatedOn, _ = model.ParseDate(form.Get("rated_on"), h.loc)
-	}
-	if form.Get("clear_rating") == "true" {
+	// Never check a radio the submitted draft omitted. Doing so could
+	// turn a notes-only retry into a stale rating update.
+	req.Rating, _ = model.ParseRating(r.PostForm.Get("rating"))
+	if r.PostForm.Get("clear_rating") == "true" {
 		message += " Then choose Clear rating again."
 	}
-	renderStatus(w, r, http.StatusBadRequest, ui.SaveError(message, ui.RequirementTable([]model.Requirement{req})))
+	renderStatus(w, r, http.StatusBadRequest, ui.SaveError(message, ui.RequirementTable([]model.Requirement{req}, form)))
 }
 
 func parseHours(value string) (float64, error) {

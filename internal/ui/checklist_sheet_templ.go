@@ -34,7 +34,7 @@ func ChecklistSheet(dashboard model.Dashboard) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = RequirementTable(dashboard.Requirements).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = RequirementTable(dashboard.Requirements, FormState{Username: dashboard.Driver.Username}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -46,7 +46,7 @@ func ChecklistSheet(dashboard model.Dashboard) templ.Component {
 	})
 }
 
-func RequirementTable(requirements []model.Requirement) templ.Component {
+func RequirementTable(requirements []model.Requirement, form FormState) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -68,7 +68,7 @@ func RequirementTable(requirements []model.Requirement) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		for _, req := range requirements {
-			templ_7745c5c3_Err = RequirementRow(req, "").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = RequirementRow(req, "", form).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -231,7 +231,7 @@ func TestWhatsLeftShowsAppointmentCountdownAndWarnings(t *testing.T) {
 func TestProgressFormHasAppointmentField(t *testing.T) {
 	date := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	dashboard := model.Dashboard{Profile: model.Profile{RoadTestDate: &date}}
-	body := renderComponent(t, ProgressForm(dashboard))
+	body := renderComponent(t, ProgressForm(dashboard.Profile, FormState{}))
 	if !strings.Contains(body, "Road test appointment (optional)") {
 		t.Error("missing appointment label")
 	}

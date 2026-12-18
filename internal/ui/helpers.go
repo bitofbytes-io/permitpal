@@ -2,10 +2,30 @@ package ui
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/drywaters/permitpal/internal/model"
 )
+
+// FormState identifies the driver who opened a form. A rejected native
+// POST also carries a draft. Optional controls absent from that draft must
+// stay out of the retry so they cannot overwrite a more recent edit.
+type FormState struct {
+	Username string
+	Draft    url.Values
+}
+
+func (f FormState) value(field, stored string) string {
+	if f.Draft.Has(field) {
+		return f.Draft.Get(field)
+	}
+	return stored
+}
+
+func (f FormState) omitted(field string) bool {
+	return f.Draft != nil && !f.Draft.Has(field)
+}
 
 func milestoneClass(milestone model.Milestone) string {
 	if milestone.Reached {

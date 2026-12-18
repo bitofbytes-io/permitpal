@@ -80,6 +80,10 @@ func (s *Server) Router() http.Handler {
 		r.Get("/", dashboardHandler.Dashboard)
 		r.Post("/profile", dashboardHandler.UpdateProfile)
 		r.Post("/requirements/{key}", dashboardHandler.UpdateRequirement)
+		// Native forms need a full page or redirect. A previous replica must not
+		// accept a draft and answer with a fragment during a rolling update.
+		r.Post("/save/profile", dashboardHandler.UpdateProfile)
+		r.Post("/save/requirements/{key}", dashboardHandler.UpdateRequirement)
 	})
 
 	return r

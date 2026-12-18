@@ -143,24 +143,34 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await skill.locator("input[value=good]").check();
       const draft = 'A <test> & "quotes" ' + "x".repeat(1001);
       await notes.fill(draft);
-      await nativeSave("/requirements/quick-stop", () => notes.press("Enter"), 400);
+      await nativeSave("/save/requirements/quick-stop", () => notes.press("Enter"), 400);
       assert.deepEqual(await alerts(page), ["Notes must be 1000 characters or fewer"]);
       assert.equal(await notes.inputValue(), draft);
       assert.equal(await skill.locator("input[value=good]").isChecked(), true);
       await notes.fill("Native edit");
-      await nativeSave("/requirements/quick-stop", () => notes.press("Enter"));
+      await nativeSave("/save/requirements/quick-stop", () => notes.press("Enter"));
       assert.equal(await notes.inputValue(), "Native edit");
       assert.equal(await skill.locator("input[value=good]").isChecked(), true);
-      await nativeSave("/requirements/quick-stop", () => skill.locator(".clear-rating").click());
+      await nativeSave("/save/requirements/quick-stop", () => skill.locator(".clear-rating").click());
       assert.equal(await skill.locator("input:checked").count(), 0);
       assert.equal(await notes.inputValue(), "Native edit");
+      // An older form can omit the appointment. A retry must leave a
+      // change from another tab alone, even if it happened after the 400.
+      await page.locator("#road_test_date").evaluate((el) => el.remove());
       await page.locator("#night_hours").fill("61.5");
-      await nativeSave("/profile", () => progress.locator("button").click(), 400);
+      await nativeSave("/save/profile", () => progress.locator("button").click(), 400);
       assert.deepEqual(await alerts(page), ["Night hours cannot be more than total hours"]);
       assert.equal(await page.locator("#total_hours").inputValue(), "61.0");
       assert.equal(await page.locator("#night_hours").inputValue(), "61.5");
+      assert.equal(await page.locator("#road_test_date").isDisabled(), true);
+      const appointment = await page.request.post(baseURL + "/save/profile", {
+        form: { form_driver: "aiden", total_hours: "61", night_hours: "21", road_test_date: "2028-03-15" },
+        maxRedirects: 0,
+      });
+      assert.equal(appointment.status(), 303);
       await page.locator("#night_hours").fill("21");
-      await nativeSave("/profile", () => progress.locator("button").click());
+      await nativeSave("/save/profile", () => progress.locator("button").click());
+      assert.equal(await page.locator("#road_test_date").inputValue(), "2028-03-15");
       assert.deepEqual(problems, []);
       return;
     }
