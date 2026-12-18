@@ -28,15 +28,23 @@ func (s *PostgresStore) Ping(ctx context.Context) error {
 }
 
 func (s *PostgresStore) GetTracker(ctx context.Context, driverID int64) (model.Tracker, error) {
-	return s.tracker(ctx, driverID, nil)
+	return s.tracker(ctx, driverID, "", nil)
 }
 
 // Readers see one snapshot. Writers lock the same driver profile first, then
 // read the journal and skills at READ COMMITTED to include the preceding save.
-func (s *PostgresStore) tracker(ctx context.Context, driverID int64, edit func(pgx.Tx, *model.Tracker) error) (model.Tracker, error) {
+func (s *PostgresStore) tracker(ctx context.Context, driverID int64, skillKey string, edit func(pgx.Tx, *model.Tracker) error) (model.Tracker, error) {
 	query := `
-		select permit_issue_date, road_test_date, total_hours, night_hours, updated_at
-		from app_profile where driver_id=$1`
+		select permit_issue_date, road_test_date, total_hours, night_hours, p.updated_at
+		from app_profile p`
+	args := []any{driverID}
+	if skillKey != "" {
+		// Older replicas update skills without locking the profile. Lock the
+		// edited skill too, before reading fields that this save will preserve.
+		query += ` join requirement_items r on r.driver_id=p.driver_id and r.key=$2`
+		args = append(args, skillKey)
+	}
+	query += " where p.driver_id=$1"
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	if edit != nil {
 		query += " for update"
@@ -45,7 +53,7 @@ func (s *PostgresStore) tracker(ctx context.Context, driverID int64, edit func(p
 	var tracker model.Tracker
 	err := pgx.BeginTxFunc(ctx, s.db, opts, func(tx pgx.Tx) error {
 		p := &tracker.Profile
-		err := tx.QueryRow(ctx, query, driverID).Scan(&p.PermitIssueDate, &p.RoadTestDate, &p.TotalHours, &p.NightHours, &p.UpdatedAt)
+		err := tx.QueryRow(ctx, query, args...).Scan(&p.PermitIssueDate, &p.RoadTestDate, &p.TotalHours, &p.NightHours, &p.UpdatedAt)
 		if err != nil {
 			return err
 		}
@@ -82,7 +90,7 @@ func (s *PostgresStore) UpdateProfile(ctx context.Context, driverID int64, chang
 		return ProfileSave{}, err
 	}
 	var earned []model.Milestone
-	tracker, err := s.tracker(ctx, driverID, func(tx pgx.Tx, t *model.Tracker) error {
+	tracker, err := s.tracker(ctx, driverID, "", func(tx pgx.Tx, t *model.Tracker) error {
 		previous := t.Profile
 		next := change.Apply(previous, recordedAt)
 		if added := next.HourEntries[len(previous.HourEntries):]; len(added) > 0 {
@@ -126,7 +134,7 @@ func insertHourEntries(ctx context.Context, tx pgx.Tx, driverID int64, recordedA
 }
 
 func (s *PostgresStore) UpdateRequirement(ctx context.Context, driverID int64, change model.RequirementChange) (model.Tracker, error) {
-	return s.tracker(ctx, driverID, func(tx pgx.Tx, t *model.Tracker) error {
+	return s.tracker(ctx, driverID, change.Key, func(tx pgx.Tx, t *model.Tracker) error {
 		for i, existing := range t.Requirements {
 			if existing.Key != change.Key {
 				continue
