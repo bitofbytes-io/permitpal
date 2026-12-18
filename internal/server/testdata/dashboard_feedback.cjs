@@ -87,6 +87,16 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     await Promise.all([page.waitForURL(baseURL + "/"), page.getByRole("button", { name: "Sign in" }).click()]);
     await page.waitForFunction(() => window.htmx);
 
+    // Check the actual requests, including Clear and forms replaced by htmx.
+    // An older replica would accept the legacy paths without checking the driver.
+    page.on("request", (request) => {
+      if (request.method() !== "POST") return;
+      const path = new URL(request.url()).pathname;
+      if (!path.startsWith("/save/") || new URLSearchParams(request.postData()).get("form_driver") !== "aiden") {
+        problems.push("Unguarded dashboard save to " + path);
+      }
+    });
+
     const progress = page.locator("form.progress-form");
     const panel = page.locator("#progress-panel");
     const saveProgress = () => settle(page, () => progress.getByRole("button", { name: "Save progress" }).click());
@@ -289,13 +299,16 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     await page.unrouteAll();
 
     // Only 400 bodies are shown. Other failures use safe, form-local text.
-    const failed = ["Couldn’t confirm the save. Check your connection and try again."];
-    await page.route("**/requirements/quick-stop", (route) =>
-      route.fulfill({ status: 500, contentType: "text/plain; charset=utf-8", body: "Unable to save requirement\n" }),
-    );
-    await update(other, "Quick stop");
-    assert.deepEqual(await alerts(other), failed);
-    await page.unrouteAll();
+    const failed = ["Couldn’t confirm the save. Please try again in a moment."];
+    // A previous replica returns 404 for a new form during a rollout.
+    for (const status of [404, 500]) {
+      await page.route("**/save/requirements/quick-stop", (route) =>
+        route.fulfill({ status, contentType: "text/plain; charset=utf-8", body: "Unable to save requirement\n" }),
+      );
+      await update(other, "Quick stop");
+      assert.deepEqual(await alerts(other), failed);
+      await page.unrouteAll();
+    }
 
     // A row sends one save at a time, so an update and a clear never race on
     // the server. While a save is held in flight, the row's controls are

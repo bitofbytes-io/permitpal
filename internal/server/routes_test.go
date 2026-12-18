@@ -82,10 +82,14 @@ func TestAuthenticatedDashboardAndNativeUpdates(t *testing.T) {
 		"/save/profile":                  progress,
 		"/save/requirements/use-of-lane": update,
 	} {
-		form.Set("form_driver", "aiden")
-		res = doPostForm(t, client, ts.URL+path, form)
-		if body := readBody(t, res); res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "signed-in driver changed") {
-			t.Errorf("%s accepted a stale draft: %d", path, res.StatusCode)
+		for _, driver := range []string{"", "aiden"} {
+			if driver != "" {
+				form.Set("form_driver", driver)
+			}
+			res = doPostForm(t, client, ts.URL+path, form)
+			if body := readBody(t, res); res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "signed-in driver changed") {
+				t.Errorf("%s accepted form driver %q: %d", path, driver, res.StatusCode)
+			}
 		}
 	}
 }

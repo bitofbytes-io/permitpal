@@ -7,6 +7,7 @@ import (
 )
 
 templ RequirementRow(req model.Requirement, savedMessage string, form FormState) {
+	{{ savePath := "/save/requirements/" + req.Key }}
 	<form
 		id={ "requirement-" + req.Key }
 		class={ "checklist-row " + requirementRowClass(req.Rating) }
@@ -15,8 +16,8 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 			data-mastered={ masteredOn(req) }
 		}
 		method="post"
-		action={ "/save/requirements/" + req.Key }
-		hx-post={ "/requirements/" + req.Key }
+		action={ savePath }
+		hx-post={ savePath }
 		hx-target={ "#requirement-" + req.Key }
 		hx-swap="outerHTML"
 		hx-sync="this:drop"
@@ -31,7 +32,7 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 			<button type="submit" hidden></button>
 			<!-- Put Clear on the button itself so it survives a queued click
              even while a previous dashboard script is still being served. -->
-			<button class="clear-rating" type="submit" name="clear_rating" value="true" hx-post={ "/requirements/" + req.Key } hx-include="closest form" hx-vals='{"clear_rating":"true"}' aria-label={ "Clear rating for " + req.Title }>Clear rating</button>
+			<button class="clear-rating" type="submit" name="clear_rating" value="true" hx-post={ savePath } hx-include="closest form" hx-vals='{"clear_rating":"true"}' aria-label={ "Clear rating for " + req.Title }>Clear rating</button>
 		</div>
 		<label class="status-cell status-cell--bad">
 			<span class="sr-only">Bad</span>

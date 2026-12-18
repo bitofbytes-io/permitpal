@@ -103,7 +103,7 @@
 				return;
 			}
 			var message = xhr.status === 400 ? xhr.responseText.trim() : "";
-			showError(form, message || "Couldn’t confirm the save. Check your connection and try again.");
+			showError(form, message || "Couldn’t confirm the save. Please try again in a moment.");
 		});
 	});
 

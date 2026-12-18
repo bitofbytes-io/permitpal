@@ -9,7 +9,8 @@ import (
 // ProgressForm is the sidebar form that records total hours, night hours and
 // the permit issue date. Its response replaces #progress-panel.
 templ ProgressForm(profile model.Profile, form FormState) {
-	<form id="progress-form" class="progress-form" method="post" action="/save/profile" hx-post="/profile" hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="#progress-form button, #progress-form input">
+	{{ savePath := "/save/profile" }}
+	<form id="progress-form" class="progress-form" method="post" action={ savePath } hx-post={ savePath } hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="#progress-form button, #progress-form input">
 		<input type="hidden" name="form_driver" value={ form.Username }/>
 		@hourInput("total_hours", "Total hours", form.value("total_hours", model.FormatHours(profile.TotalHours)))
 		@hourInput("night_hours", "Night hours", form.value("night_hours", model.FormatHours(profile.NightHours)))

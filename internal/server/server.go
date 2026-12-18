@@ -78,10 +78,11 @@ func (s *Server) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RequireAuth(authManager, s.store))
 		r.Get("/", dashboardHandler.Dashboard)
+		// Keep already-open dashboards working through the rollout.
 		r.Post("/profile", dashboardHandler.UpdateProfile)
 		r.Post("/requirements/{key}", dashboardHandler.UpdateRequirement)
-		// Native forms need a full page or redirect. A previous replica must not
-		// accept a draft and answer with a fragment during a rolling update.
+		// New forms use these routes with and without htmx. A previous replica
+		// must never accept a save without checking the rendered driver.
 		r.Post("/save/profile", dashboardHandler.UpdateProfile)
 		r.Post("/save/requirements/{key}", dashboardHandler.UpdateRequirement)
 	})
