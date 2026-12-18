@@ -106,6 +106,19 @@
 			showError(form, message || "Couldn’t confirm the save. Check your connection and try again.");
 		});
 	});
+
+	// Load htmx only after the save queue can cancel edited drafts. During
+	// rollout an older dashboard script will leave the new forms native.
+	// Older pages already loaded htmx before this script.
+	if (!window.htmx) {
+		// Dynamic loading can miss DOMContentLoaded. At load the document
+		// is complete, so htmx initializes the forms immediately.
+		window.addEventListener("load", function () {
+			var script = document.createElement("script");
+			script.src = "/static/htmx.min.js";
+			document.head.appendChild(script);
+		}, { once: true });
+	}
 })();
 
 // Recently mastered hides skills that are still in practice and

@@ -124,6 +124,15 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.equal(await page.locator("#total_hours").inputValue(), "61.0");
       assert.equal(await page.locator("#night_hours").inputValue(), "21.0");
       assert.match(await credit.innerText(), /11.0 total, including 11.0 night/);
+      // A previous dashboard script does not load htmx. The page must
+      // not enable its old queue by loading htmx independently.
+      await page.route("**/static/dashboard.js", (route) => route.fulfill({
+        contentType: "application/javascript", body: "window.previousScriptLoaded = true;",
+      }));
+      await page.reload();
+      assert.equal(await page.evaluate(() => window.previousScriptLoaded && !window.htmx), true);
+      await page.unrouteAll();
+
       // A missing script must not turn a save into a GET containing notes.
       await page.route("**/static/htmx.min.js", (route) => route.abort());
       await page.reload();
