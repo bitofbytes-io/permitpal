@@ -1,6 +1,7 @@
 bin/
 local.mk
 permitpal.env
+permitpal_users
 .DS_Store
 tmp/
 output/

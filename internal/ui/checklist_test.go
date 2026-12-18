@@ -19,7 +19,7 @@ func TestMasteredRowStatusIsTheDate(t *testing.T) {
 		Notes:       "Signed off after a clean stop.",
 		SortOrder:   1,
 	}
-	body := renderComponent(t, RequirementRow(req, ""))
+	body := renderComponent(t, RequirementRow(req, "", FormState{}))
 	for _, want := range []string{
 		"Mastered Oct 27, 2026",
 		`data-mastered="2026-10-27"`,
@@ -41,7 +41,7 @@ func TestPracticeRowKeepsLastRatedDate(t *testing.T) {
 	req := model.Requirement{
 		Key: "use-of-lane", Title: "Use of lane", Rating: model.RatingFair, RatedOn: &date, Notes: "Drifts right", SortOrder: 12,
 	}
-	body := renderComponent(t, RequirementRow(req, ""))
+	body := renderComponent(t, RequirementRow(req, "", FormState{}))
 	if strings.Contains(body, "Mastered") || strings.Contains(body, "data-mastered") {
 		t.Fatalf("practice row shows a mastered status:\n%s", body)
 	}

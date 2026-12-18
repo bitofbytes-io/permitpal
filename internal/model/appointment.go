@@ -2,7 +2,6 @@ package model
 
 import (
 	"fmt"
-	"math"
 	"time"
 )
 
@@ -39,64 +38,50 @@ type RoadTestAppointment struct {
 	Warnings []AppointmentWarning
 }
 
-// NewRoadTestAppointment checks the appointment against the permit hold and
-// against the credited hours at the observed pace, the same pace and weekly
-// cap that EstimateReadyDate uses. Without a permit issue date neither check
-// is possible, so a single warning asks for it. With no usable pace yet,
-// meaning the permit was issued today, the hours check is skipped.
-func NewRoadTestAppointment(profile Profile, credit HourCredit, now time.Time) RoadTestAppointment {
-	if profile.RoadTestDate == nil {
+func (f forecast) appointment(date *time.Time) RoadTestAppointment {
+	if date == nil {
 		return RoadTestAppointment{}
 	}
-	today, day := startOfDay(now), startOfDay(*profile.RoadTestDate)
-	days := int(math.Round(day.Sub(today).Hours() / 24))
+	day := startOfDay(*date)
+	days := daysBetween(f.today, day)
 	appointment := RoadTestAppointment{Date: &day, DaysLeft: max(days, 0), Passed: days < 0}
 	if appointment.Passed {
 		return appointment
 	}
-	if profile.PermitIssueDate == nil {
+	if f.hold.Ends == nil {
 		appointment.Warnings = append(appointment.Warnings, AppointmentWarning{
 			Kind:    WarnNoPermitDate,
 			Message: fmt.Sprintf("Add your permit issue date to check this date against the %d-month hold and your pace.", MinPermitHoldMonths),
 		})
 		return appointment
 	}
-	start := startOfDay(*profile.PermitIssueDate)
-	if holdEnd := permitHoldEnd(start); holdEnd.After(day) {
+	if f.hold.Ends.After(day) {
 		appointment.Warnings = append(appointment.Warnings, AppointmentWarning{
 			Kind:    WarnBeforeEligible,
-			Message: "This is before the permit hold ends. The test date must be " + DisplayDate(&holdEnd) + " or later.",
+			Message: "This is before the permit hold ends. The test date must be " + DisplayDate(f.hold.Ends) + " or later.",
 		})
 	}
-	elapsed := today.Sub(start).Hours() / 24
-	if elapsed <= 0 {
+	// With no elapsed day there is no observed pace to compare yet.
+	if f.elapsed <= 0 {
 		return appointment
 	}
-	totalPace, nightPace := profile.TotalHours/elapsed, profile.NightHours/elapsed
-	// A requirement with no recorded progress is never met, and
-	// projectedCreditDays would not return for it, so it is warned about
-	// without projecting.
-	warn := func(kind AppointmentWarningKind, label string, required, pace, totalTarget, nightTarget float64) {
-		if pace <= 0 {
+	warn := func(kind AppointmentWarningKind, label string, required float64, projected int) {
+		if projected == noPace {
 			appointment.Warnings = append(appointment.Warnings, AppointmentWarning{
 				Kind:    kind,
 				Message: fmt.Sprintf("No %s hours are recorded yet, so %g %s hours cannot be reached by this date.", label, required, label),
 			})
 			return
 		}
-		if projected := projectedCreditDays(credit, today, totalPace, nightPace, totalTarget, nightTarget); projected > days {
-			ready := today.AddDate(0, 0, projected)
+		if projected > days {
+			ready := f.today.AddDate(0, 0, projected)
 			appointment.Warnings = append(appointment.Warnings, AppointmentWarning{
 				Kind:    kind,
 				Message: fmt.Sprintf("At your current pace you reach %g %s hours on %s, after this date.", required, label, DisplayDate(&ready)),
 			})
 		}
 	}
-	if credit.TotalHours < TotalHoursRequired {
-		warn(WarnTotalHours, "total", TotalHoursRequired, totalPace, TotalHoursRequired, 0)
-	}
-	if credit.NightHours < NightHoursRequired {
-		warn(WarnNightHours, "night", NightHoursRequired, nightPace, 0, NightHoursRequired)
-	}
+	warn(WarnTotalHours, "total", TotalHoursRequired, f.totalDays)
+	warn(WarnNightHours, "night", NightHoursRequired, f.nightDays)
 	return appointment
 }

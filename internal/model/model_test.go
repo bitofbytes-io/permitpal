@@ -42,7 +42,7 @@ func TestEstimateReadyDate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			start := dateOn(tt.issued)
 			p := Profile{PermitIssueDate: &start, TotalHours: tt.total, NightHours: tt.night}
-			got := EstimateReadyDate(p, CreditHours(p), tt.now)
+			got := newForecast(p, CreditHours(p), tt.now).estimate()
 			if DateValue(got.Date) != tt.date || got.WaitingOn != tt.waitingOn || got.Hint != tt.hint {
 				t.Fatalf("got %+v, want date %q, constraint %q, hint %q", got, tt.date, tt.waitingOn, tt.hint)
 			}
@@ -50,15 +50,28 @@ func TestEstimateReadyDate(t *testing.T) {
 	}
 }
 
-func TestPercentClampsAtOneHundred(t *testing.T) {
-	if got := Percent(75, 60); got != 100 {
-		t.Fatalf("Percent() = %d, want 100", got)
+func TestPercentUsesExactTenths(t *testing.T) {
+	for _, tc := range []struct {
+		value, target float64
+		want          int
+	}{
+		{75, 60, 100}, {59.7, 60, 99}, {16.2, 60, 27}, {0.7, 10, 7},
+	} {
+		if got := Percent(tc.value, tc.target); got != tc.want {
+			t.Errorf("Percent(%g, %g) = %d, want %d", tc.value, tc.target, got, tc.want)
+		}
 	}
 }
 
-func TestPercentDoesNotRoundIncompleteProgressToOneHundred(t *testing.T) {
-	if got := Percent(59.7, 60); got != 99 {
-		t.Fatalf("Percent() = %d, want 99", got)
+func TestFractionalWeeksMeetExactTargets(t *testing.T) {
+	start := dateOn("2025-01-01")
+	p := Profile{PermitIssueDate: &start}
+	for i := 1; i <= 25; i++ {
+		p = saveHours(p, float64(i*24)/10, float64(i*4)/10, start.AddDate(0, 0, 7*i))
+	}
+	credit := CreditHours(p)
+	if credit.TotalHours != 60 || credit.NightHours != 10 {
+		t.Fatalf("credited %v total, %v night", credit.TotalHours, credit.NightHours)
 	}
 }
 

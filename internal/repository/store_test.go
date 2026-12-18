@@ -15,7 +15,7 @@ import (
 func forEachStore(t *testing.T, run func(*testing.T, Store)) {
 	t.Helper()
 	t.Run("memory", func(t *testing.T) {
-		run(t, NewMemoryStore(time.Now()))
+		run(t, NewMemoryStore())
 	})
 	t.Run("postgres", func(t *testing.T) {
 		run(t, NewPostgresStore(testdb.NewWithLegacyData(t)))

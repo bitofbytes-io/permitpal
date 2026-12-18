@@ -53,8 +53,8 @@ func Load() (*Config, error) {
 	cfg.DataStore = strings.ToLower(getEnv("DATA_STORE", defaultDataStore(cfg.AppEnv)))
 	cfg.LogLevel = strings.ToLower(strings.TrimSpace(getEnv("LOG_LEVEL", "info")))
 	cfg.Port = getEnv("PORT", "4600")
-	cfg.MetricsAddr = strings.TrimSpace(getEnv("METRICS_ADDR", ":9464"))
-	if cfg.MetricsAddr, err = validateMetricsAddr(cfg.MetricsAddr); err != nil {
+	cfg.MetricsAddr, err = validateMetricsAddr(getEnv("METRICS_ADDR", ":9464"))
+	if err != nil {
 		return nil, err
 	}
 	cfg.DatabaseURL, err = getEnvOrFile("DATABASE_URL", "/run/secrets/permitpal_database_url")
@@ -94,10 +94,6 @@ func Load() (*Config, error) {
 	}
 	if cfg.DataStore == DataStorePostgres && cfg.DatabaseURL == "" {
 		return nil, errors.New("DATABASE_URL is required when DATA_STORE=postgres")
-	}
-
-	if cfg.AppEnv == AppEnvProduction && cfg.SessionSecret == "" {
-		return nil, errors.New("SESSION_SECRET is required in production")
 	}
 
 	if len(cfg.Users) == 0 {

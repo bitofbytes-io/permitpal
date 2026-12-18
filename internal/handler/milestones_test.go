@@ -1,30 +1,26 @@
 package handler
 
 import (
-	"context"
-	"net/http"
+	"net/url"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/drywaters/permitpal/internal/model"
-	"github.com/drywaters/permitpal/internal/repository"
 )
 
-// bothRead holds each GetTracker call until two have been made, so two saves
-// both read the stored hours before either writes them.
-type bothRead struct {
-	repository.Store
-	arrived sync.WaitGroup
-}
-
-func (s *bothRead) GetTracker(ctx context.Context, driverID int64) (model.Tracker, error) {
-	tracker, err := s.Store.GetTracker(ctx, driverID)
-	s.arrived.Done()
-	s.arrived.Wait()
-	return tracker, err
+func TestOverlappingSkillSavesReturnConsistentReadiness(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, backend string) {
+		f := newFormFixture(t, backend, time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC), time.UTC)
+		bodies := f.concurrentSaves(t, []string{quickStop, "/requirements/backing"}, url.Values{"rating": {"good"}})
+		last := 0
+		for _, body := range bodies {
+			if !strings.Contains(body, `href="#requirement-quick-stop"`) && !strings.Contains(body, `href="#requirement-backing"`) {
+				last++
+			}
+		}
+		if last != 1 {
+			t.Fatalf("got %d responses reflecting both saves, want one", last)
+		}
+	})
 }
 
 func TestOverlappingProfileSavesCelebrateOnce(t *testing.T) {
@@ -32,23 +28,8 @@ func TestOverlappingProfileSavesCelebrateOnce(t *testing.T) {
 		start := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
 		f := newFormFixture(t, backend, start, time.UTC)
 		f.save(t, "/profile", profileForm("5", "0", "2025-01-01"))
-		store := &bothRead{Store: f.handler.store}
-		store.arrived.Add(2)
-		f.handler.store = store
-		var calls atomic.Int64
-		f.handler.now = func() time.Time { return start.Add(time.Duration(calls.Add(1)) * time.Minute) }
-		bodies := make([]string, 2)
-		var wg sync.WaitGroup
-		for i := range bodies {
-			wg.Go(func() {
-				rec := f.submit(t, "/profile", profileForm("10", "0", "2025-01-01"))
-				if rec.Code != http.StatusOK {
-					t.Errorf("save %d: %d %s", i, rec.Code, rec.Body.String())
-				}
-				bodies[i] = rec.Body.String()
-			})
-		}
-		wg.Wait()
+		// Both requests have the exact same save time.
+		bodies := f.concurrentSaves(t, []string{"/profile", "/profile"}, profileForm("10", "0", "2025-01-01"))
 		celebrated := 0
 		for _, body := range bodies {
 			if strings.Contains(body, "milestone-banner") {

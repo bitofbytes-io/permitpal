@@ -93,47 +93,30 @@ func TestNewMilestonesReportsOnlyBadgesTheSaveEarned(t *testing.T) {
 	at := func(day string) time.Time { return dateOn(day).Add(9 * time.Hour) }
 	p := saveHours(Profile{}, 5, 0, at("2026-01-01"))
 	next := saveHours(p, 31, 10, at("2026-01-02"))
-	if got := milestoneKeys(NewMilestones(Milestones(next), at("2026-01-02"))); !slices.Equal(got, []string{"total-10", "total-30", "night-10"}) {
+	if got := milestoneKeys(NewMilestones(p, next)); !slices.Equal(got, []string{"total-10", "total-30", "night-10"}) {
 		t.Fatalf("earned=%v", got)
 	}
 	// Resubmitting, or adding hours short of the next line, celebrates nothing.
 	same := saveHours(next, 31, 10, at("2026-01-03"))
-	if got := NewMilestones(Milestones(same), at("2026-01-03")); len(got) != 0 {
+	if got := NewMilestones(next, same); len(got) != 0 {
 		t.Fatalf("unchanged save earned %v", milestoneKeys(got))
 	}
 	short := saveHours(next, 44.9, 10, at("2026-01-03"))
-	if got := NewMilestones(Milestones(short), at("2026-01-03")); len(got) != 0 {
+	if got := NewMilestones(next, short); len(got) != 0 {
 		t.Fatalf("short save earned %v", milestoneKeys(got))
 	}
 	// A correction below a line is not a milestone; crossing it again is.
 	down := saveHours(next, 29, 10, at("2026-01-03"))
-	if got := NewMilestones(Milestones(down), at("2026-01-03")); len(got) != 0 {
+	if got := NewMilestones(next, down); len(got) != 0 {
 		t.Fatalf("correction earned %v", milestoneKeys(got))
 	}
 	again := saveHours(down, 30, 10, at("2026-01-04"))
-	if got := milestoneKeys(NewMilestones(Milestones(again), at("2026-01-04"))); !slices.Equal(got, []string{"total-30"}) {
+	if got := milestoneKeys(NewMilestones(down, again)); !slices.Equal(got, []string{"total-30"}) {
 		t.Fatalf("re-crossing earned %v", got)
 	}
 	// Hours already present as an undated balance are not newly earned.
 	opening := saveHours(Profile{TotalHours: 34.5, NightHours: 6}, 36, 6, at("2026-01-05"))
-	if got := NewMilestones(Milestones(opening), at("2026-01-05")); len(got) != 0 {
+	if got := NewMilestones(Profile{TotalHours: 34.5, NightHours: 6}, opening); len(got) != 0 {
 		t.Fatalf("opening balance earned %v", milestoneKeys(got))
-	}
-}
-
-// Two saves can both read the same stored hours. The one that wrote the
-// crossing entry is celebrated; the other, which adds nothing to the journal
-// and gets back the reconciled profile, is not.
-func TestNewMilestonesCelebratesOnlyTheSaveThatWroteTheCrossing(t *testing.T) {
-	first := dateOn("2026-02-01").Add(9 * time.Hour)
-	second := first.Add(time.Second)
-	before := saveHours(Profile{}, 5, 0, dateOn("2026-01-01"))
-	afterFirst := saveHours(before, 10, 0, first)
-	afterSecond := saveHours(afterFirst, 10, 0, second) // Reconciled under the lock: no new entry.
-	if got := milestoneKeys(NewMilestones(Milestones(afterFirst), first)); !slices.Equal(got, []string{"total-10"}) {
-		t.Fatalf("first save earned %v", got)
-	}
-	if got := NewMilestones(Milestones(afterSecond), second); len(got) != 0 {
-		t.Fatalf("overlapping save earned %v", milestoneKeys(got))
 	}
 }

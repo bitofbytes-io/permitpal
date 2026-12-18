@@ -74,7 +74,7 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 	body := renderComponent(t, WeekCreditChart(chart))
 	for _, want := range []string{
 		"Hours by entry week",
-		"1 weeks hit the 10-hour cap.",
+		"1 week exceeded the 10-hour cap.",
 		"week-flag",
 		"week-label week-label--capped",
 		"<title>Week of Aug 3, 2026: logged 16.0 total and 4.0 night, credited 10.0 total and 4.0 night, capped, 6.0 not credited</title>",
@@ -108,7 +108,7 @@ func TestWeekChartFlagsCappedWeeksAndMatchesTotals(t *testing.T) {
 
 	uncapped := model.WeekCreditChart{Weeks: chart.Weeks[1:], WindowTotal: 3, WindowNight: 1, TotalHours: 3, NightHours: 1}
 	body = renderComponent(t, WeekCreditChart(uncapped))
-	if !strings.Contains(body, "No week hit the cap.") ||
+	if !strings.Contains(body, "No week exceeded the cap.") ||
 		!strings.Contains(body, "3.0 total and 1.0 night, the same weekly credited total") ||
 		strings.Contains(body, "week-flag") || strings.Contains(body, "Capped:") || strings.Contains(body, "Together") {
 		t.Fatalf("uncapped window matching the totals should need no reconciliation, html:\n%s", body)
@@ -231,9 +231,13 @@ func TestWhatsLeftShowsAppointmentCountdownAndWarnings(t *testing.T) {
 func TestProgressFormHasAppointmentField(t *testing.T) {
 	date := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	dashboard := model.Dashboard{Profile: model.Profile{RoadTestDate: &date}}
-	body := renderComponent(t, ProgressForm(dashboard))
-	for _, want := range []string{`name="road_test_date"`, `type="date"`, `value="2026-12-01"`, "Road test appointment (optional)"} {
-		if !strings.Contains(body, want) {
+	body := renderComponent(t, ProgressForm(dashboard.Profile, FormState{}))
+	if !strings.Contains(body, "Road test appointment (optional)") {
+		t.Error("missing appointment label")
+	}
+	tag := regexp.MustCompile(`<input\b[^>]*\bname="road_test_date"[^>]*>`).FindString(body)
+	for _, want := range []string{`type="date"`, `value="2026-12-01"`} {
+		if !strings.Contains(tag, want) {
 			t.Errorf("form missing %q: %s", want, body)
 		}
 	}
@@ -244,11 +248,16 @@ func TestProfileUpdateRefreshesCountdown(t *testing.T) {
 	if !strings.Contains(body, `id="progress-panel"`) || !strings.Contains(body, "Progress saved") {
 		t.Errorf("update missing saved progress panel: %s", body)
 	}
-	if !strings.Contains(body, `id="whats-left"`) || !strings.Contains(body, `hx-swap-oob="outerHTML"`) {
-		t.Errorf("update missing out-of-band countdown: %s", body)
-	}
-	if !strings.Contains(body, `id="road-test-readiness"`) || strings.Count(body, `hx-swap-oob="outerHTML"`) < 2 {
-		t.Errorf("update missing out-of-band readiness card: %s", body)
+	assertSwaps(t, body, "whats-left", "road-test-readiness")
+}
+
+func assertSwaps(t *testing.T, body string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		tag := regexp.MustCompile(`<[^>]*\sid="` + id + `"[^>]*>`).FindString(body)
+		if !strings.Contains(tag, ` hx-swap-oob="outerHTML"`) {
+			t.Errorf("missing out-of-band swap for %s: %s", id, tag)
+		}
 	}
 }
 
@@ -269,12 +278,7 @@ func TestRequirementUpdateRefreshesReadyEstimate(t *testing.T) {
 			Readiness:     model.RoadTestReadiness{Ready: tt.ready},
 		}
 		body := renderComponent(t, RequirementUpdate(req, dashboard))
-		for _, id := range []string{"ready-estimate", "practice-focus", "road-test-readiness"} {
-			tag := regexp.MustCompile(`<[^>]*\sid="` + id + `"[^>]*>`).FindString(body)
-			if !strings.Contains(tag, ` hx-swap-oob="outerHTML"`) {
-				t.Errorf("%s save missing out-of-band swap for %s: %s", tt.rating, id, tag)
-			}
-		}
+		assertSwaps(t, body, "ready-estimate", "practice-focus", "road-test-readiness")
 		if !strings.Contains(body, tt.want) || strings.Contains(body, tt.omit) || strings.Contains(body, ">Ready<") != tt.ready {
 			t.Errorf("%s save showed inconsistent readiness: %s", tt.rating, body)
 		}

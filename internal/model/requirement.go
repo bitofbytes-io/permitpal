@@ -2,7 +2,18 @@ package model
 
 import "time"
 
-// ApplyRequirementUpdate records one checklist save.
+// RequirementChange applies only submitted fields to the current row.
+// Browsers omit unchecked radios, so a notes-only save preserves the rating.
+type RequirementChange struct {
+	Key       string
+	Rating    RequirementRating
+	RatedOn   *time.Time
+	Notes     string
+	KeepNotes bool
+	Today     time.Time
+}
+
+// Apply records one checklist save.
 //
 // Good is mastered. An omitted date becomes today, and a submitted date is
 // kept so the sign-off date stays editable.
@@ -13,24 +24,25 @@ import "time"
 // rating's last-rated date.
 //
 // Not rated always clears the date, including a date submitted with the clear.
-func ApplyRequirementUpdate(existing Requirement, rating RequirementRating, ratedOn *time.Time, notes string, today time.Time) Requirement {
-	previouslyMastered := existing.Rating == RatingGood
-	previousDate := DateValue(existing.RatedOn)
-	existing.Rating = rating
-	existing.Notes = notes
-	switch rating {
-	case RatingNotRated:
+func (c RequirementChange) Apply(existing Requirement) Requirement {
+	if !c.KeepNotes {
+		existing.Notes = c.Notes
+	}
+	if c.Rating == "" {
+		return existing
+	}
+	wasGood := existing.Rating == RatingGood
+	existing.Rating = c.Rating
+	switch {
+	case c.Rating == RatingNotRated:
 		existing.RatedOn = nil
-	case RatingGood:
-		existing.RatedOn = dateOrToday(ratedOn, today)
-	case RatingBad, RatingFair:
-		if previouslyMastered && (ratedOn == nil || DateValue(ratedOn) == previousDate) {
-			existing.RatedOn = nil
-			break
-		}
-		existing.RatedOn = dateOrToday(ratedOn, today)
+	case wasGood && c.Rating != RatingGood && (c.RatedOn == nil || DateValue(c.RatedOn) == DateValue(existing.RatedOn)):
+		existing.RatedOn = nil
+	case c.RatedOn != nil:
+		existing.RatedOn = c.RatedOn
 	default:
-		existing.RatedOn = ratedOn
+		today := c.Today
+		existing.RatedOn = &today
 	}
 	return existing
 }
@@ -100,12 +112,4 @@ func RequirementByKey(requirements []Requirement, key string) (Requirement, bool
 		}
 	}
 	return Requirement{}, false
-}
-
-func dateOrToday(ratedOn *time.Time, today time.Time) *time.Time {
-	if ratedOn != nil {
-		return ratedOn
-	}
-	stamp := today
-	return &stamp
 }

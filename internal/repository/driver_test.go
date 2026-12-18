@@ -1,4 +1,4 @@
-package handler
+package repository
 
 import (
 	"context"
@@ -9,9 +9,8 @@ import (
 )
 
 func TestConcurrentEnsureDriver(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, backend string) {
+	forEachStore(t, func(t *testing.T, store Store) {
 		now := time.Now()
-		store := validationStore(t, backend, now)
 		ctx := context.Background()
 		type result struct {
 			driver model.Driver
@@ -45,10 +44,9 @@ func TestConcurrentEnsureDriver(t *testing.T) {
 }
 
 func TestEndSessionsAdvancesTheGenerationOnce(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, backend string) {
+	forEachStore(t, func(t *testing.T, store Store) {
 		ctx := context.Background()
 		now := time.Now()
-		store := validationStore(t, backend, now)
 		created, err := store.EnsureDriver(ctx, "aiden", now)
 		if err != nil {
 			t.Fatal(err)

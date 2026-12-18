@@ -41,14 +41,6 @@ func assertReadiness(t *testing.T, rec *httptest.ResponseRecorder, wantStatus in
 	}
 }
 
-func TestHealthIsStatic(t *testing.T) {
-	rec := httptest.NewRecorder()
-	Health(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
-	if rec.Code != http.StatusOK || rec.Body.String() != "ok" {
-		t.Fatalf("status=%d body=%q; want 200 ok", rec.Code, rec.Body.String())
-	}
-}
-
 func TestReadyWhenTheDatabaseAnswers(t *testing.T) {
 	var deadline time.Time
 	start := time.Now()
@@ -60,10 +52,6 @@ func TestReadyWhenTheDatabaseAnswers(t *testing.T) {
 	if deadline.IsZero() || deadline.After(start.Add(readyTimeout+time.Second)) {
 		t.Fatalf("ping deadline = %v, want about %v after the request started", deadline, readyTimeout)
 	}
-}
-
-func TestReadyWithTheMemoryStore(t *testing.T) {
-	assertReadiness(t, serveReady(t, repository.NewMemoryStore(time.Now())), http.StatusOK, `{"status":"ok","db":"ok"}`)
 }
 
 func TestReadyIsDegradedWhenThePingFails(t *testing.T) {

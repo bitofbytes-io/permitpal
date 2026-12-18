@@ -73,12 +73,15 @@ func drawWeekChart(chart model.WeekCreditChart) weekChartDrawing {
 		ViewBox: fmt.Sprintf("0 0 %g %g", weekChartWidth, weekChartHeight),
 		Axis:    weekChartLine{f1(weekPlotLeft), f1(baseline), f1(weekChartWidth - weekPlotRight), f1(baseline)},
 		CapLine: weekChartLine{f1(weekPlotLeft), f1(capY), f1(weekChartWidth - weekPlotRight), f1(capY)},
-		Labels: []weekChartText{
-			axisLabel(baseline, "0", false),
-			axisLabel(capY, strconv.Itoa(model.WeeklyHourCap), true),
-		},
 	}
-	if scale >= float64(model.WeeklyHourCap)+2 {
+	// Leave room for a full line of text on either side of the cap. The top
+	// label sits 9 units below its tick, other labels 3 units above theirs.
+	const labelHeight = 14
+	if baseline-capY >= labelHeight {
+		drawing.Labels = append(drawing.Labels, axisLabel(baseline, "0", false))
+	}
+	drawing.Labels = append(drawing.Labels, axisLabel(capY, strconv.Itoa(model.WeeklyHourCap), true))
+	if capY-weekPlotTop >= labelHeight+12 {
 		drawing.Labels = append(drawing.Labels, axisLabel(weekPlotTop, strconv.Itoa(int(scale)), false))
 	}
 
@@ -237,9 +240,13 @@ func weekChartTitle(chart model.WeekCreditChart) string {
 		}
 	}
 	if capped == 0 {
-		return fmt.Sprintf("Logged and credited hours for the last %d entry weeks. No week hit the cap.", len(chart.Weeks))
+		return fmt.Sprintf("Logged and credited hours for the last %d entry weeks. No week exceeded the cap.", len(chart.Weeks))
 	}
-	return fmt.Sprintf("Logged and credited hours for the last %d entry weeks. %d weeks hit the %d-hour cap.", len(chart.Weeks), capped, model.WeeklyHourCap)
+	unit := "weeks"
+	if capped == 1 {
+		unit = "week"
+	}
+	return fmt.Sprintf("Logged and credited hours for the last %d entry weeks. %d %s exceeded the %d-hour cap.", len(chart.Weeks), capped, unit, model.WeeklyHourCap)
 }
 
 func f1(value float64) string {

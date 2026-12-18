@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,22 +30,17 @@ func TestUnauthenticatedUserSeesLogin(t *testing.T) {
 	if username < 0 || password < 0 || username > password {
 		t.Fatalf("login form must render username before password: %s", body)
 	}
-	// Password managers insert a focusable button in the username field; Tab must skip it.
-	for _, want := range []string{
-		`document.getElementById("username").addEventListener("keydown"`,
-		`event.key === "Tab" && !event.shiftKey`,
-		`document.getElementById("password").focus()`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("login page is missing the username Tab handler %q: %s", want, body)
-		}
-	}
 }
 
 func TestSeparateLoginsAndInvalidCredentials(t *testing.T) {
 	ts := newTestServer(t)
 	defer ts.Close()
 	client := newCookieClient(t)
+	res := doPostForm(t, noRedirectClient(ts), ts.URL+"/login?password=test-password", url.Values{"username": {"aiden"}})
+	closeBody(t, res)
+	if res.StatusCode != http.StatusOK || len(res.Cookies()) != 0 {
+		t.Fatal("login accepted a query-string password")
+	}
 	for _, username := range []string{"aiden", "missing"} {
 		body := readBody(t, doPostForm(t, client, ts.URL+"/login", url.Values{"username": {username}, "password": {"wrong"}}))
 		if !strings.Contains(body, "That username and password did not match.") || !strings.Contains(body, `value="`+username+`"`) {
@@ -96,8 +92,9 @@ func TestLoginRateLimits(t *testing.T) {
 	}
 	assertBlocked := func(t *testing.T, rec *httptest.ResponseRecorder) {
 		t.Helper()
-		if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "900" || !strings.Contains(rec.Body.String(), "Too many failed login attempts") {
-			t.Fatalf("status=%d retry-after=%q, want 429 with Retry-After 900", rec.Code, rec.Header().Get("Retry-After"))
+		retry, err := strconv.Atoi(rec.Header().Get("Retry-After"))
+		if rec.Code != http.StatusTooManyRequests || err != nil || retry < 1 || retry > 900 || !strings.Contains(rec.Body.String(), "Too many failed login attempts") {
+			t.Fatalf("status=%d retry-after=%q, want 429 with Retry-After between 1 and 900", rec.Code, rec.Header().Get("Retry-After"))
 		}
 	}
 	assertLoggedIn := func(t *testing.T, rec *httptest.ResponseRecorder) {

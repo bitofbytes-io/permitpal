@@ -2,6 +2,7 @@ package model
 
 import (
 	"math"
+	"slices"
 	"time"
 )
 
@@ -17,17 +18,11 @@ type HourEntry struct {
 
 func hourTenths(hours float64) int { return int(math.Round(hours * 10)) }
 
-// AppendHourEntry compares against the stored profile while its repository
-// lock is held. Identical submissions and permit-only changes add no hours.
-func AppendHourEntry(previous, next Profile, at time.Time) []HourEntry {
-	entries := reconciledHourEntries(previous, at)
-	return appendIfChanged(entries, next, at, startOfDay(at))
-}
-
 // Older binaries can change the stored totals without journaling. Record
 // when we reconcile on save, but never infer a date for those hours.
 func reconciledHourEntries(profile Profile, at time.Time) []HourEntry {
-	entries := append([]HourEntry(nil), profile.HourEntries...)
+	// Readers can share the immutable prefix. Appending must never overwrite a caller's spare capacity.
+	entries := slices.Clip(profile.HourEntries)
 	return appendIfChanged(entries, profile, at, time.Time{})
 }
 

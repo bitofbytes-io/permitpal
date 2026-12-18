@@ -32,7 +32,7 @@ func TestApplyRequirementUpdateMasteredDate(t *testing.T) {
 		{"new practice date", mastered, RatingFair, &other, "2026-09-01"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ApplyRequirementUpdate(tt.existing, tt.rating, tt.submitted, "practice note", today)
+			got := (RequirementChange{Rating: tt.rating, RatedOn: tt.submitted, Notes: "practice note", Today: today}).Apply(tt.existing)
 			if got.Rating != tt.rating || DateValue(got.RatedOn) != tt.wantDate || got.Notes != "practice note" {
 				t.Fatalf("got %+v, want %s dated %q with note", got, tt.rating, tt.wantDate)
 			}

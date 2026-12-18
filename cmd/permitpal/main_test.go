@@ -134,6 +134,9 @@ func setDevEnv(t *testing.T, port, metricsAddr string) {
 	t.Helper()
 	logger := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(logger) })
+	for _, key := range []string{"APP_TIMEZONE", "TRUSTED_PROXY_CIDRS", "DATABASE_URL", "DATABASE_URL_FILE", "SESSION_COOKIE", "SESSION_SECRET_FILE", "PERMITPAL_USERS_FILE"} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("APP_ENV", "development")
 	t.Setenv("DATA_STORE", "memory")
 	t.Setenv("SECURE_COOKIES", "false")

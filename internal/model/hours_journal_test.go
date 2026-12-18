@@ -7,9 +7,7 @@ import (
 
 func dateOn(s string) time.Time { d, _ := time.Parse("2006-01-02", s); return d }
 func saveHours(profile Profile, total, night float64, at time.Time) Profile {
-	next := Profile{PermitIssueDate: profile.PermitIssueDate, TotalHours: total, NightHours: night}
-	next.HourEntries = AppendHourEntry(profile, next, at)
-	return next
+	return (ProfileChange{TotalHours: total, NightHours: night, KeepPermitIssueDate: true, KeepRoadTestDate: true}).Apply(profile, at)
 }
 
 func TestEntryDatesUseLocalISOWeeksAndSurviveTimezoneChanges(t *testing.T) {

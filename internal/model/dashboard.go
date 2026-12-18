@@ -1,7 +1,6 @@
 package model
 
 import (
-	"math"
 	"sort"
 	"time"
 )
@@ -38,14 +37,15 @@ func NewDashboard(driver Driver, profile Profile, requirements []Requirement, no
 		}
 	}
 	credit := CreditHours(profile)
+	forecast := newForecast(profile, credit, now)
 	return Dashboard{
 		Driver:        driver,
 		Profile:       profile,
 		Requirements:  ordered,
 		PracticeFocus: focus,
-		ReadyEstimate: EstimateReadyDate(profile, credit, now),
-		PermitHold:    NewPermitHold(profile, now),
-		Appointment:   NewRoadTestAppointment(profile, credit, now),
+		ReadyEstimate: forecast.estimate(),
+		PermitHold:    forecast.hold,
+		Appointment:   forecast.appointment(profile.RoadTestDate),
 		TotalPercent:  Percent(profile.TotalHours, TotalHoursRequired),
 		NightPercent:  Percent(profile.NightHours, NightHoursRequired),
 		HourCredit:    credit,
@@ -57,13 +57,11 @@ func NewDashboard(driver Driver, profile Profile, requirements []Requirement, no
 }
 
 func Percent(value, target float64) int {
-	if target <= 0 {
+	targetTenths := hourTenths(target)
+	if targetTenths <= 0 {
 		return 0
 	}
-	if value >= target {
-		return 100
-	}
-	return int(math.Max(0, math.Min(99, math.Floor(value/target*100))))
+	return max(0, min(100, hourTenths(value)*100/targetTenths))
 }
 
 // ReadyConstraint names the requirement that sets a ready estimate's date.
@@ -85,42 +83,28 @@ type ReadyEstimate struct {
 	Hint      string
 }
 
-// EstimateReadyDate uses the observed cumulative pace and entry-week credit,
-// then applies the permit-hold floor. Entry dates do not verify drive dates.
-func EstimateReadyDate(profile Profile, credit HourCredit, now time.Time) ReadyEstimate {
-	if profile.PermitIssueDate == nil {
+func (f forecast) estimate() ReadyEstimate {
+	switch {
+	case f.hold.Ends == nil:
 		return ReadyEstimate{Hint: "Add permit issue date to estimate"}
+	case f.totalDays == noPace:
+		return ReadyEstimate{Hint: "Add hours to estimate"}
+	case f.nightDays == noPace:
+		return ReadyEstimate{Hint: "Add night hours to estimate"}
 	}
-	start, today := startOfDay(*profile.PermitIssueDate), startOfDay(now)
-	readyDate := today
+	days := max(f.totalDays, f.nightDays)
 	waitingOn := ConstraintTotalHours
-	if credit.TotalHours < TotalHoursRequired || credit.NightHours < NightHoursRequired {
-		elapsed := today.Sub(start).Hours() / 24
-		if elapsed <= 0 || profile.TotalHours <= 0 {
-			return ReadyEstimate{Hint: "Add hours to estimate"}
-		}
-		if profile.NightHours <= 0 {
-			return ReadyEstimate{Hint: "Add night hours to estimate"}
-		}
-		totalPace, nightPace := profile.TotalHours/elapsed, profile.NightHours/elapsed
-		totalDays := projectedCreditDays(credit, today, totalPace, nightPace, TotalHoursRequired, 0)
-		nightDays := projectedCreditDays(credit, today, totalPace, nightPace, 0, NightHoursRequired)
-		days := max(totalDays, nightDays)
-		if nightDays > totalDays {
-			waitingOn = ConstraintNightHours
-		}
-		uncappedDays := max(0, int(math.Ceil((TotalHoursRequired-profile.TotalHours)/totalPace)), int(math.Ceil((NightHoursRequired-profile.NightHours)/nightPace)))
-		if days > uncappedDays {
-			waitingOn = ConstraintWeeklyCap
-		}
-		readyDate = today.AddDate(0, 0, days)
-	}
-	if holdEnd := permitHoldEnd(start); holdEnd.After(readyDate) {
-		readyDate, waitingOn = holdEnd, ConstraintPermitHold
-	}
-	if !readyDate.After(today) {
+	switch {
+	case f.hold.DaysLeft > days:
+		return ReadyEstimate{Date: f.hold.Ends, WaitingOn: ConstraintPermitHold}
+	case days == 0:
 		return ReadyEstimate{Hint: "Ready when every skill is rated Good"}
+	case days > f.uncappedDays:
+		waitingOn = ConstraintWeeklyCap
+	case f.nightDays > f.totalDays:
+		waitingOn = ConstraintNightHours
 	}
+	readyDate := f.today.AddDate(0, 0, days)
 	return ReadyEstimate{Date: &readyDate, WaitingOn: waitingOn}
 }
 
@@ -136,6 +120,6 @@ func NewPermitHold(profile Profile, now time.Time) PermitHold {
 		return PermitHold{}
 	}
 	ends := permitHoldEnd(startOfDay(*profile.PermitIssueDate))
-	days := int(math.Round(ends.Sub(startOfDay(now)).Hours() / 24))
+	days := daysBetween(startOfDay(now), ends)
 	return PermitHold{Ends: &ends, DaysLeft: max(days, 0)}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -97,9 +98,17 @@ func startPermitpal(ctx context.Context, t *testing.T, binary, databaseURL, port
 	return command, output
 }
 
-func TestSIGTERMDuringMigrationLockWaitExitsNonzero(t *testing.T) {
-	pool, databaseURL := testdb.NewEmptyWithURL(t)
+func TestStartupProcess(t *testing.T) {
+	if os.Getenv("PERMITPAL_TEST_DATABASE_URL") == "" {
+		t.Skip("PERMITPAL_TEST_DATABASE_URL is not set")
+	}
 	binary := buildPermitpal(t)
+	t.Run("SIGTERM during migration lock wait exits nonzero", func(t *testing.T) { testStartupSIGTERM(t, binary) })
+	t.Run("migrates empty database and serves", func(t *testing.T) { testStartupServe(t, binary) })
+}
+
+func testStartupSIGTERM(t *testing.T, binary string) {
+	pool, databaseURL := testdb.NewEmptyWithURL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	holder, err := pool.Acquire(ctx)
@@ -158,9 +167,8 @@ func TestSIGTERMDuringMigrationLockWaitExitsNonzero(t *testing.T) {
 	}
 }
 
-func TestStartupMigratesEmptyDatabaseAndServes(t *testing.T) {
+func testStartupServe(t *testing.T, binary string) {
 	pool, databaseURL := testdb.NewEmptyWithURL(t)
-	binary := buildPermitpal(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

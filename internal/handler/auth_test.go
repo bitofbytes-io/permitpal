@@ -16,6 +16,7 @@ import (
 	"github.com/drywaters/permitpal/internal/auth"
 	"github.com/drywaters/permitpal/internal/config"
 	"github.com/drywaters/permitpal/internal/middleware"
+	"github.com/drywaters/permitpal/internal/model"
 	"github.com/drywaters/permitpal/internal/repository"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -34,7 +35,7 @@ func TestLoginRejectsInvalidUsernamesWithoutUsernameBuckets(t *testing.T) {
 	const maxFailures = 3
 	limiter := auth.NewLoginLimiter(maxFailures, 15*time.Minute)
 	login := middleware.RealIP([]netip.Prefix{netip.MustParsePrefix("10.0.1.0/24")})(http.HandlerFunc(
-		NewAuthHandler(auth.NewManager(cfg), repository.NewMemoryStore(time.Now()), limiter).Login))
+		NewAuthHandler(auth.NewManager(cfg), repository.NewMemoryStore(), limiter).Login))
 	post := func(username string) *httptest.ResponseRecorder {
 		t.Helper()
 		form := url.Values{"username": {username}, "password": {"wrong"}}
@@ -66,13 +67,17 @@ func TestLoginRejectsInvalidUsernamesWithoutUsernameBuckets(t *testing.T) {
 	}
 }
 
-type failingLogoutStore struct{ repository.Store }
+type failingSessionStore struct{ repository.Store }
 
-func (failingLogoutStore) EndSessions(context.Context, string, int64) error {
+func (failingSessionStore) EndSessions(context.Context, string, int64) error {
 	return errors.New("database unavailable")
 }
 
-func TestLogoutKeepsTheCookieWhenSessionsCannotEnd(t *testing.T) {
+func (failingSessionStore) DriverByUsername(context.Context, string) (model.Driver, error) {
+	return model.Driver{}, errors.New("database unavailable")
+}
+
+func TestSessionFailuresKeepTheCookieForRetry(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("test-password"), bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
@@ -80,11 +85,20 @@ func TestLogoutKeepsTheCookieWhenSessionsCannotEnd(t *testing.T) {
 	manager := auth.NewManager(&config.Config{Users: map[string]string{"aiden": string(hash)}, SessionSecret: "test-session-secret-32-chars-ok", SessionCookie: "permitpal_session"})
 	session := httptest.NewRecorder()
 	manager.SetSession(session, "aiden", 0)
-	req := httptest.NewRequest(http.MethodPost, "/logout", nil)
-	req.AddCookie(session.Result().Cookies()[0])
-	rec := httptest.NewRecorder()
-	NewAuthHandler(manager, failingLogoutStore{}, auth.NewLoginLimiter(3, time.Minute)).Logout(rec, req)
-	if rec.Code != http.StatusInternalServerError || len(rec.Result().Cookies()) != 0 {
-		t.Fatalf("status=%d cookies=%v; want 500 and the cookie kept for a retry", rec.Code, rec.Result().Cookies())
+	h := NewAuthHandler(manager, failingSessionStore{}, auth.NewLoginLimiter(3, time.Minute))
+	for _, tc := range []struct {
+		method, path string
+		handle       http.HandlerFunc
+	}{
+		{http.MethodGet, "/login", h.LoginPage},
+		{http.MethodPost, "/logout", h.Logout},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.AddCookie(session.Result().Cookies()[0])
+		rec := httptest.NewRecorder()
+		tc.handle(rec, req)
+		if rec.Code != http.StatusInternalServerError || len(rec.Result().Cookies()) != 0 {
+			t.Fatalf("%s status=%d cookies=%v, want 500 and the cookie kept for a retry", tc.path, rec.Code, rec.Result().Cookies())
+		}
 	}
 }

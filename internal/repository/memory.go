@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,15 +14,18 @@ type driverState struct {
 	profile      model.Profile
 	requirements []model.Requirement
 }
+
 type MemoryStore struct {
 	mu      sync.RWMutex
 	drivers map[string]*driverState
 }
 
-func NewMemoryStore(_ time.Time) *MemoryStore {
+func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{drivers: make(map[string]*driverState)}
 }
+
 func (s *MemoryStore) Ping(context.Context) error { return nil }
+
 func (s *MemoryStore) EnsureDriver(_ context.Context, username string, now time.Time) (model.Driver, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -33,6 +37,7 @@ func (s *MemoryStore) EnsureDriver(_ context.Context, username string, now time.
 	s.drivers[username] = &driverState{driver, model.NewDriverProfile(now), model.DefaultRequirements(now)}
 	return driver, nil
 }
+
 func (s *MemoryStore) DriverByUsername(_ context.Context, username string) (model.Driver, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -41,6 +46,7 @@ func (s *MemoryStore) DriverByUsername(_ context.Context, username string) (mode
 	}
 	return model.Driver{}, ErrNotFound
 }
+
 func (s *MemoryStore) EndSessions(_ context.Context, username string, generation int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -49,6 +55,7 @@ func (s *MemoryStore) EndSessions(_ context.Context, username string, generation
 	}
 	return nil
 }
+
 func (s *MemoryStore) stateByID(id int64) *driverState {
 	for _, state := range s.drivers {
 		if state.driver.ID == id {
@@ -57,25 +64,15 @@ func (s *MemoryStore) stateByID(id int64) *driverState {
 	}
 	return nil
 }
-func copyProfile(profile model.Profile) model.Profile {
-	profile.HourEntries = append([]model.HourEntry(nil), profile.HourEntries...)
-	if profile.PermitIssueDate != nil {
-		date := *profile.PermitIssueDate
-		profile.PermitIssueDate = &date
+
+func copyDate(date *time.Time) *time.Time {
+	if date == nil {
+		return nil
 	}
-	if profile.RoadTestDate != nil {
-		date := *profile.RoadTestDate
-		profile.RoadTestDate = &date
-	}
-	return profile
+	d := *date
+	return &d
 }
-func copyRequirement(req model.Requirement) model.Requirement {
-	if req.RatedOn != nil {
-		date := *req.RatedOn
-		req.RatedOn = &date
-	}
-	return req
-}
+
 func (s *MemoryStore) GetTracker(_ context.Context, driverID int64) (model.Tracker, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -83,47 +80,53 @@ func (s *MemoryStore) GetTracker(_ context.Context, driverID int64) (model.Track
 	if state == nil {
 		return model.Tracker{}, ErrNotFound
 	}
-	requirements := make([]model.Requirement, len(state.requirements))
-	for i, req := range state.requirements {
-		requirements[i] = copyRequirement(req)
-	}
-	return model.Tracker{Profile: copyProfile(state.profile), Requirements: requirements}, nil
+	return state.tracker(), nil
 }
-func (s *MemoryStore) UpdateProfile(_ context.Context, driverID int64, profile model.Profile, recordedAt time.Time) (model.Profile, error) {
+
+func (state *driverState) tracker() model.Tracker {
+	profile := state.profile
+	profile.PermitIssueDate = copyDate(profile.PermitIssueDate)
+	profile.RoadTestDate = copyDate(profile.RoadTestDate)
+	profile.HourEntries = slices.Clone(profile.HourEntries)
+	requirements := slices.Clone(state.requirements)
+	for i, req := range requirements {
+		requirements[i].RatedOn = copyDate(req.RatedOn)
+	}
+	return model.Tracker{Profile: profile, Requirements: requirements}
+}
+
+func (s *MemoryStore) UpdateProfile(_ context.Context, driverID int64, change model.ProfileChange, recordedAt time.Time) (ProfileSave, error) {
+	if err := validateProfileHours(change); err != nil {
+		return ProfileSave{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.stateByID(driverID)
 	if state == nil {
-		return model.Profile{}, ErrNotFound
+		return ProfileSave{}, ErrNotFound
 	}
-	if err := validateProfileHours(profile); err != nil {
-		return model.Profile{}, err
-	}
-	if profile.KeepRoadTestDate {
-		profile.RoadTestDate = state.profile.RoadTestDate
-	}
-	profile.KeepRoadTestDate = false
-	profile.HourEntries = model.AppendHourEntry(state.profile, profile, recordedAt)
-	profile.UpdatedAt = recordedAt
-	state.profile = copyProfile(profile)
-	return copyProfile(profile), nil
+	previous := state.profile
+	change.PermitIssueDate = copyDate(change.PermitIssueDate)
+	change.RoadTestDate = copyDate(change.RoadTestDate)
+	state.profile = change.Apply(previous, recordedAt)
+	return ProfileSave{Tracker: state.tracker(), Celebrations: model.NewMilestones(previous, state.profile)}, nil
 }
-func (s *MemoryStore) UpdateRequirement(_ context.Context, driverID int64, req model.Requirement) (model.Requirement, error) {
+
+func (s *MemoryStore) UpdateRequirement(_ context.Context, driverID int64, change model.RequirementChange) (model.Tracker, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.stateByID(driverID)
 	if state == nil {
-		return model.Requirement{}, ErrNotFound
+		return model.Tracker{}, ErrNotFound
 	}
 	for i, existing := range state.requirements {
-		if existing.Key == req.Key {
-			req.Title = existing.Title
-			req.Description = existing.Description
-			req.SortOrder = existing.SortOrder
+		if existing.Key == change.Key {
+			req := change.Apply(existing)
 			req.UpdatedAt = time.Now()
-			state.requirements[i] = copyRequirement(req)
-			return copyRequirement(req), nil
+			req.RatedOn = copyDate(req.RatedOn)
+			state.requirements[i] = req
+			return state.tracker(), nil
 		}
 	}
-	return model.Requirement{}, ErrNotFound
+	return model.Tracker{}, ErrNotFound
 }

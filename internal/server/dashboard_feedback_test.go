@@ -89,7 +89,7 @@ func seedLastWeekHours(t *testing.T, app *Server) {
 		t.Fatal(err)
 	}
 	issue := now.AddDate(-2, 0, 0)
-	if _, err = app.store.UpdateProfile(t.Context(), driver.ID, model.Profile{PermitIssueDate: &issue, TotalHours: 60, NightHours: 20}, now.AddDate(0, 0, -7)); err != nil {
+	if _, err = app.store.UpdateProfile(t.Context(), driver.ID, model.ProfileChange{PermitIssueDate: &issue, TotalHours: 60, NightHours: 20}, now.AddDate(0, 0, -7)); err != nil {
 		t.Fatal(err)
 	}
 }

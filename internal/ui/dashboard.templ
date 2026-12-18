@@ -7,10 +7,9 @@ import "github.com/drywaters/permitpal/internal/model"
 // progress_form.templ, checklist_sheet.templ and checklist.templ, with the page
 // script in static/dashboard.js.
 templ DashboardPage(dashboard model.Dashboard) {
-	<!doctype html>
+	<!DOCTYPE html>
 	<html lang="en">
 		@pageHead("PermitPal Dashboard") {
-			<script src="/static/htmx.min.js" defer></script>
 			<script src="/static/dashboard.js" defer></script>
 		}
 		<body>
@@ -33,7 +32,7 @@ templ DashboardPage(dashboard model.Dashboard) {
 						<aside class="dashboard-side" aria-label="Progress controls">
 							<section class="side-panel">
 								<h2>Update progress</h2>
-								@ProgressForm(dashboard)
+								@ProgressForm(dashboard.Profile, FormState{Username: dashboard.Driver.Username})
 							</section>
 							@PracticeFocus(dashboard, false)
 							@WhatsLeft(dashboard, false)
@@ -50,6 +49,24 @@ templ DashboardPage(dashboard model.Dashboard) {
 					</footer>
 				</main>
 			</div>
+		</body>
+	</html>
+}
+
+// SaveError keeps the rejected draft editable without requiring scripts.
+templ SaveError(message string, form templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		@pageHead("Check your entry · PermitPal")
+		<body>
+			<main class="app-shell">
+				<section class="side-panel save-error">
+					<h1>Check your entry</h1>
+					<p class="form-error" role="alert">{ message }</p>
+					@form
+					<a href="/">Discard edit and return to the dashboard</a>
+				</section>
+			</main>
 		</body>
 	</html>
 }

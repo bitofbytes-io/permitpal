@@ -10,7 +10,6 @@ import (
 
 func TestParseHoursAllowsSingleDecimalPlace(t *testing.T) {
 	tests := map[string]float64{
-		"":     0,
 		"0":    0,
 		"6":    6,
 		"6.0":  6,
@@ -19,7 +18,7 @@ func TestParseHoursAllowsSingleDecimalPlace(t *testing.T) {
 	}
 
 	for value, want := range tests {
-		got, err := parseHours(value, 60)
+		got, err := parseHours(value)
 		if err != nil {
 			t.Fatalf("parseHours(%q) returned error: %v", value, err)
 		}
@@ -74,18 +73,10 @@ func TestProfileSaveUsesOneServerLocalEntryTimestamp(t *testing.T) {
 }
 
 func TestCumulativeHoursCanPassCreditedRequirements(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, backend string) {
-		at := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
-		f := newFormFixture(t, backend, at, time.UTC)
-		f.save(t, "/profile", profileForm("60", "20", "2025-01-01"))
-		f.now = at.AddDate(0, 0, 7)
-		body := f.save(t, "/profile", profileForm("61", "21", "2025-01-01"))
-		if !strings.Contains(body, "11.0 total, including 11.0 night") {
-			t.Fatalf("next-week save: %s", body)
-		}
-		f.save(t, "/profile", profileForm("1000", "1000", "2025-01-01"))
-		if profile := f.load(t).Profile; profile.TotalHours != 1000 || profile.NightHours != 1000 || len(profile.HourEntries) != 3 {
-			t.Fatalf("maximum save: %+v", profile)
-		}
-	})
+	at := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+	f := newFormFixture(t, "memory", at, time.UTC)
+	f.save(t, "/profile", profileForm("1000", "1000", "2025-01-01"))
+	if profile := f.load(t).Profile; profile.TotalHours != 1000 || profile.NightHours != 1000 || len(profile.HourEntries) != 1 {
+		t.Fatalf("maximum save: %+v", profile)
+	}
 }

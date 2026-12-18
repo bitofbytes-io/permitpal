@@ -95,23 +95,20 @@ func (m *Manager) SetSession(w http.ResponseWriter, username string, generation 
 	signature := m.sign(payload)
 	value := base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + signature
 
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure follows SECURE_COOKIES, on in production and off only for local HTTP development
-		Name:     m.cfg.SessionCookie,
-		Value:    value,
-		Path:     "/",
-		Expires:  expires,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   m.cfg.SecureCookies,
-	})
+	m.writeSessionCookie(w, value, expires, 0)
 }
 
 func (m *Manager) ClearSession(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure follows SECURE_COOKIES, on in production and off only for local HTTP development
+	m.writeSessionCookie(w, "", time.Time{}, -1)
+}
+
+func (m *Manager) writeSessionCookie(w http.ResponseWriter, value string, expires time.Time, maxAge int) {
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure follows SECURE_COOKIES, on by default in production.
 		Name:     m.cfg.SessionCookie,
-		Value:    "",
+		Value:    value,
+		Expires:  expires,
+		MaxAge:   maxAge,
 		Path:     "/",
-		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   m.cfg.SecureCookies,

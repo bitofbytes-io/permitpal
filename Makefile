@@ -74,11 +74,11 @@ migrate-status: ## Show Postgres migration status
 	@test -n '$(DATABASE_URL)' || (echo "DATABASE_URL must be set in local.mk or the environment" >&2; exit 1)
 	goose -dir migrations postgres "$(DATABASE_URL)" status
 
-docker-build: templ ## Build the Docker image locally
+docker-build: ## Build the Docker image locally
 	docker build -t $(REGISTRY)/$(IMAGE_REPO):$(TAG) .
 
 # METADATA_FILE, when set, receives buildx's build metadata; CI reads the pushed digest from it.
-docker-buildx: templ ## Build and push a multi-arch Docker image
+docker-buildx: ## Build and push a multi-arch Docker image
 	docker buildx build \
 		--platform $(PLATFORMS) \
 		--tag $(REGISTRY)/$(IMAGE_REPO):$(TAG) \
