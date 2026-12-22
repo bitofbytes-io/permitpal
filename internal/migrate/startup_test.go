@@ -5,12 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,6 +16,7 @@ import (
 	"time"
 
 	"github.com/drywaters/permitpal/internal/testdb"
+	"github.com/drywaters/permitpal/internal/testutil"
 	"github.com/pressly/goose/v3/lock"
 )
 
@@ -126,7 +125,7 @@ func testStartupSIGTERM(t *testing.T, binary string) {
 	}()
 
 	childURL := childDatabaseURL(t, databaseURL, "permitpal_startup_signal_test")
-	command, output := startPermitpal(ctx, t, binary, childURL, freePort(t))
+	command, output := startPermitpal(ctx, t, binary, childURL, testutil.FreePort(t, "127.0.0.1:0"))
 	waited := false
 	defer func() {
 		if !waited {
@@ -172,7 +171,7 @@ func testStartupServe(t *testing.T, binary string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	port := freePort(t)
+	port := testutil.FreePort(t, "127.0.0.1:0")
 	childURL := childDatabaseURL(t, databaseURL, "permitpal_startup_serve_test")
 	command, output := startPermitpal(ctx, t, binary, childURL, port)
 	exited := make(chan struct{})
@@ -220,14 +219,4 @@ func testStartupServe(t *testing.T, binary string) {
 	if strings.Contains(output.String(), childURL) || strings.Contains(output.String(), startupTestSecret) {
 		t.Fatal("startup log included credentials")
 	}
-}
-
-func freePort(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	return strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/drywaters/permitpal/internal/config"
+	"github.com/drywaters/permitpal/internal/testutil"
 )
 
 const testUserHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
@@ -88,8 +89,8 @@ func TestRunReturnsErrorWhenServerFails(t *testing.T) {
 }
 
 func TestRunReleasesListenersWhenCanceled(t *testing.T) {
-	port := freePort(t, ":0")
-	metricsPort := freePort(t, "127.0.0.1:0")
+	port := testutil.FreePort(t, ":0")
+	metricsPort := testutil.FreePort(t, "127.0.0.1:0")
 	setDevEnv(t, port, "127.0.0.1:"+metricsPort)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -145,20 +146,6 @@ func setDevEnv(t *testing.T, port, metricsAddr string) {
 	t.Setenv("METRICS_ADDR", metricsAddr)
 	t.Setenv("PERMITPAL_USERS", "driver:"+testUserHash)
 	t.Setenv("SESSION_SECRET", "local-session-secret-32-bytes-ok")
-}
-
-func freePort(t *testing.T, addr string) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	_, port, err := net.SplitHostPort(ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return port
 }
 
 func waitForOK(t *testing.T, finished <-chan struct{}, url string) {
