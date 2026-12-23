@@ -86,12 +86,7 @@ type Session struct {
 
 func (m *Manager) SetSession(w http.ResponseWriter, username string, generation int64) {
 	expires := time.Now().Add(30 * 24 * time.Hour)
-	payload := fmt.Sprintf("%s:%d", NormalizeUsername(username), expires.Unix())
-	// Generation 0 keeps the cookie format from before generations existed,
-	// so the previous release still accepts it during a rolling deploy.
-	if generation != 0 {
-		payload += ":" + strconv.FormatInt(generation, 10)
-	}
+	payload := fmt.Sprintf("%s:%d:%d", NormalizeUsername(username), expires.Unix(), generation)
 	signature := m.sign(payload)
 	value := base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + signature
 
@@ -137,7 +132,7 @@ func (m *Manager) Session(r *http.Request) (Session, bool) {
 		return Session{}, false
 	}
 
-	// username:expires, then :generation unless the generation is 0.
+	// Older username:expires cookies default to generation 0.
 	payloadParts := strings.Split(payload, ":")
 	if len(payloadParts) != 2 && len(payloadParts) != 3 {
 		return Session{}, false
