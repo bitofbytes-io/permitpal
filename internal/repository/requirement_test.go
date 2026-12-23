@@ -77,15 +77,21 @@ func TestConcurrentRatingAndNotes(t *testing.T) {
 	if _, err := tx.Exec(ctx, `select 1 from app_profile where driver_id=$1 for update`, driver.ID); err != nil {
 		t.Fatal(err)
 	}
+	const notes = "Kept both edits"
 	changes := []model.RequirementChange{
 		{Key: "quick-stop", Rating: model.RatingGood, RatedOn: &today, KeepNotes: true},
-		{Key: "quick-stop", Notes: "Kept both edits"},
+		{Key: "quick-stop", Notes: notes},
 	}
-	done := make(chan error, len(changes))
+	type result struct {
+		change  model.RequirementChange
+		tracker model.Tracker
+		err     error
+	}
+	done := make(chan result, len(changes))
 	for _, change := range changes {
 		go func() {
-			_, err := store.UpdateRequirement(ctx, driver.ID, change)
-			done <- err
+			tracker, err := store.UpdateRequirement(ctx, driver.ID, change)
+			done <- result{change, tracker, err}
 		}()
 	}
 	// The second writer can queue behind the first, so count both blocked sessions.
@@ -102,18 +108,39 @@ func TestConcurrentRatingAndNotes(t *testing.T) {
 			break
 		}
 		select {
-		case err := <-done:
-			t.Fatalf("save finished while the profile was locked: %v", err)
+		case saved := <-done:
+			t.Fatalf("save finished while the profile was locked: %v", saved.err)
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	hasRating := func(req model.Requirement) bool {
+		return req.Rating == model.RatingGood && model.DateValue(req.RatedOn) == "2026-10-27"
+	}
+	withBoth := 0
 	for range changes {
-		if err := <-done; err != nil {
-			t.Fatal(err)
+		saved := <-done
+		if saved.err != nil {
+			t.Fatal(saved.err)
 		}
+		got, ok := model.RequirementByKey(saved.tracker.Requirements, saved.change.Key)
+		if !ok {
+			t.Fatalf("save returned no %s", saved.change.Key)
+		}
+		if saved.change.Rating != "" && !hasRating(got) {
+			t.Fatalf("rating save returned %+v, want good on 2026-10-27", got)
+		}
+		if !saved.change.KeepNotes && got.Notes != notes {
+			t.Fatalf("notes save returned %q, want %q", got.Notes, notes)
+		}
+		if hasRating(got) && got.Notes == notes {
+			withBoth++
+		}
+	}
+	if withBoth != 1 {
+		t.Fatalf("%d returned trackers contain both edits, want 1", withBoth)
 	}
 
 	tracker, err := store.GetTracker(ctx, driver.ID)
@@ -121,7 +148,7 @@ func TestConcurrentRatingAndNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := model.RequirementByKey(tracker.Requirements, "quick-stop")
-	if got.Rating != model.RatingGood || model.DateValue(got.RatedOn) != "2026-10-27" || got.Notes != "Kept both edits" {
+	if !hasRating(got) || got.Notes != notes {
 		t.Fatalf("lost concurrent edits: %+v", got)
 	}
 }
