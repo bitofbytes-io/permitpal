@@ -32,7 +32,7 @@ templ townHeadline(d model.Dashboard, swap bool) {
 			}
 		</h1>
 		<p>
-			{ compactHours(d.HourCredit.TotalHours) } credited hours, { compactHours(d.HourCredit.NightHours) } of 10 at night. { masteredCount(d.Requirements) } skills mastered.
+			{ driveDuration(d.HourCredit.TotalHours) } credited, { driveDuration(d.HourCredit.NightHours) } of 10 h at night. { masteredCount(d.Requirements) } skills mastered.
 			if allUnrated(d.Requirements) {
 				<span class="town-hint">Tap a car to see its maneuver.</span>
 			}

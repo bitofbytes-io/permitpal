@@ -913,21 +913,21 @@ function start(THREE) {
     prev = 0;
   const form = document.getElementById("drive-form");
   let draft = {
-    day: Math.round(form.elements.add_day.value * 10),
-    night: Math.round(form.elements.add_night.value * 10),
+    day: Number(form.elements.add_day.dataset.minutes || 0),
+    night: Number(form.elements.add_night.dataset.minutes || 0),
   };
 
   function plan() {
-    const start = Math.min(600, state.credited);
-    const pending = Math.min(state.weekLeft, draft.day + draft.night, 600 - start);
+    const start = Math.min(3600, state.credited);
+    const pending = Math.min(state.weekLeft, draft.day + draft.night, 3600 - start);
     const end = start + pending;
     const nightStart = end - Math.min(pending, draft.night);
     stage.dataset.ghosts = pending;
     houses.forEach(({ preview }, i) => {
-      const lo = i * 10;
-      const height = clamp((end - lo) / 10);
-      preview.visible = height > clamp((start - lo) / 10);
-      preview.material = ghost[Number(lo + 10 > nightStart && end > nightStart)];
+      const lo = i * 60;
+      const height = clamp((end - lo) / 60);
+      preview.visible = height > clamp((start - lo) / 60);
+      preview.material = ghost[Number(lo + 60 > nightStart && end > nightStart)];
       preview.scale.set(Math.min(1, 0.4 + height), height, Math.min(1, 0.4 + height));
     });
     requestDraw();
@@ -942,11 +942,11 @@ function start(THREE) {
     titleObserver.observe(document.getElementById("town-head"));
     state = JSON.parse(next.dataset.town);
     houses.forEach((b, i) => {
-      b.to = clamp((state.credited - i * 10) / 10);
+      b.to = clamp((state.credited - i * 60) / 60);
       if (initial) b.now = b.to;
       b.body.geometry = state.houses[i] === "n" ? b.nite : b.day;
     });
-    lamps.forEach((lamp, i) => (lamp.lit = clamp((state.night - i * 10) / 10)));
+    lamps.forEach((lamp, i) => (lamp.lit = clamp((state.night - i * 60) / 60)));
     cars.forEach((o, i) => {
       const rating = state.skills[i].rating;
       o.rating = rating === "not_rated" ? "" : rating;
@@ -976,7 +976,7 @@ function start(THREE) {
     houses.forEach((b, i) => {
       b.now += (b.to - b.now) * k;
       if (Math.abs(b.to - b.now) < 0.002) b.now = b.to;
-      drawn += b.now * 10;
+      drawn += b.now * 60;
       moving ||= b.now !== b.to;
       const spring = b.to > b.now && !still.matches ? 1 + 0.18 * Math.sin((1 - (b.to - b.now)) * Math.PI) : 1,
         d = Math.hypot(...lots[i]),
@@ -1031,7 +1031,7 @@ function start(THREE) {
   }
   listen(home, "click", reset);
   listen(document, "keydown", (e) => {
-    if (e.key === "Escape" && sel) reset();
+    if (e.key === "Escape" && sel && !document.querySelector("dialog[open]")) reset();
   });
   listen(window, "hashchange", () => selectSkill(skillKey()));
   listen(document, "permitpal:replay", () => selectSkill(skillKey()));

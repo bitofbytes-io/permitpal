@@ -24,10 +24,10 @@ func TestAuthenticatedDashboardAndNativeUpdates(t *testing.T) {
 	if !strings.Contains(body, "Road Test Skill Checklist") || !strings.Contains(body, "Use of lane") {
 		t.Fatalf("dashboard missing checklist content: %s", body)
 	}
-	// Chromium checks the hour boundaries with the rendered pattern.
+	// A text keyboard allows the colon in H:MM as well as decimal hours.
 	for _, id := range []string{"total_hours", "night_hours"} {
 		tag := regexp.MustCompile(`<input\b[^>]*\bid="` + id + `"[^>]*>`).FindString(body)
-		for _, attr := range []string{`name="` + id + `"`, `type="text"`, `inputmode="decimal"`, `pattern="`, `title="Enter 0 to`} {
+		for _, attr := range []string{`name="` + id + `"`, `type="text"`, `inputmode="text"`, `pattern="`, `title="Enter 0 to`} {
 			if !strings.Contains(tag, attr) {
 				t.Fatalf("%s input missing %s: %s", id, attr, tag)
 			}

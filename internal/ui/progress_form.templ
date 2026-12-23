@@ -12,8 +12,10 @@ templ ProgressForm(profile model.Profile, form FormState) {
 	{{ savePath := "/save/profile" }}
 	<form id="progress-form" class="progress-form" method="post" action={ savePath } hx-post={ savePath } hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt={ progressControls }>
 		<input type="hidden" name="form_driver" value={ form.Username }/>
+		@hourBaseline(profile)
 		@hourInput("total_hours", "Total hours", form.value("total_hours", model.FormatHours(profile.TotalHours)))
 		@hourInput("night_hours", "Night hours", form.value("night_hours", model.FormatHours(profile.NightHours)))
+		<p class="duration-hint">Use hours and minutes (1:45) or decimal hours (1.5).</p>
 		<label for="permit_issue_date">Permit issue date</label>
 		<input id="permit_issue_date" name="permit_issue_date" type="date" disabled?={ form.omitted("permit_issue_date") } value={ form.value("permit_issue_date", model.DateValue(profile.PermitIssueDate)) }/>
 		<label for="road_test_date">Road test appointment (optional)</label>
@@ -27,7 +29,7 @@ templ ProgressForm(profile model.Profile, form FormState) {
 templ hourInput(name, label, hours string) {
 	<label for={ name }>{ label } (current)</label>
 	<div class="inline-unit">
-		<input id={ name } name={ name } required type="text" inputmode="decimal" pattern={ model.RecordedHoursPattern } title={ fmt.Sprintf("Enter 0 to %d hours, with up to one decimal place", model.MaxRecordedHours) } autocomplete="off" value={ hours }/>
+		<input id={ name } name={ name } required type="text" inputmode="text" pattern={ model.RecordedHoursPattern } title={ fmt.Sprintf("Enter 0 to %d hours, as H:MM or with one decimal place", model.MaxRecordedHours) } autocomplete="off" value={ hours }/>
 		<span>hours</span>
 	</div>
 }

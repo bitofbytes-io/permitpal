@@ -119,8 +119,16 @@ func driveNudgeClass(stale bool) string {
 	return "drive-nudge"
 }
 
-func compactHours(hours float64) string {
-	return strings.TrimSuffix(model.FormatHours(hours), ".0")
+func driveDuration(hours float64) string {
+	minutes := model.Minutes(hours)
+	switch {
+	case minutes%60 == 0:
+		return fmt.Sprintf("%d h", minutes/60)
+	case minutes < 60:
+		return fmt.Sprintf("%d min", minutes)
+	default:
+		return fmt.Sprintf("%d h %d min", minutes/60, minutes%60)
+	}
 }
 
 func initial(name string) string {

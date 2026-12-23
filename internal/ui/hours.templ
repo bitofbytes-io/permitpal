@@ -47,8 +47,8 @@ templ ProgressPanel(dashboard model.Dashboard, savedMessage string) {
 				<div>
 					<h3>Current totals and dates</h3>
 					<p class="recorded">
-						<span role="group" aria-label={ model.FormatHours(dashboard.Profile.TotalHours) + " total hours" }>{ compactHours(dashboard.Profile.TotalHours) } h recorded</span>,
-						<span role="group" aria-label={ model.FormatHours(dashboard.Profile.NightHours) + " night hours" }>{ compactHours(dashboard.Profile.NightHours) } h at night</span>
+						<span role="group" aria-label={ model.FormatHours(dashboard.Profile.TotalHours) + " total hours" }>{ driveDuration(dashboard.Profile.TotalHours) } recorded</span>,
+						<span role="group" aria-label={ model.FormatHours(dashboard.Profile.NightHours) + " night hours" }>{ driveDuration(dashboard.Profile.NightHours) } at night</span>
 					</p>
 					@ProgressForm(dashboard.Profile, FormState{Username: dashboard.Driver.Username})
 				</div>

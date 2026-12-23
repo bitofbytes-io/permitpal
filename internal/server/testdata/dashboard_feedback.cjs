@@ -62,7 +62,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
 (async () => {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ hasTouch: scenario === "town" });
+    const page = await browser.newPage({ hasTouch: scenario === "town" || scenario === "minutes" });
     if (scenario === "save-feedback" || scenario === "cumulative-limit") {
       await page.emulateMedia({ reducedMotion: "reduce" });
     }
@@ -204,6 +204,57 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.deepEqual(problems, []);
       return;
     }
+    if (scenario === "minutes") {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width: 320, height: 640 });
+      await waitTown("ready", true);
+      const drive = page.locator("#drive-form");
+      const button = name => drive.getByRole("button", { name });
+      const dialog = page.getByRole("dialog");
+      const hours = dialog.getByLabel("Hours");
+      const mins = dialog.getByLabel("Minutes");
+      const apply = dialog.getByRole("button", { name: "Set time" });
+      await button(/Edit Daytime time/).tap();
+      assert.equal(await hours.inputValue(), "1");
+      await hours.fill("0");
+      await mins.fill("60");
+      await apply.tap();
+      assert.match((await alerts(dialog))[0], /0 to 59/);
+      await mins.fill("45");
+      await apply.tap();
+      await button("Increase Daytime").tap();
+      await button(/Edit Daytime time/).tap();
+      assert.equal(await hours.inputValue(), "1");
+      assert.equal(await mins.inputValue(), "15");
+      await mins.fill("42");
+      await dialog.getByRole("button", { name: "Cancel" }).tap();
+      await button("Decrease Daytime").tap();
+      await button(/Edit Night time/).tap();
+      await mins.fill("17");
+      await mins.press("Enter");
+      await waitTown("ghosts", 62);
+      assert.equal(await page.locator("#total_hours").inputValue(), "0.0");
+      await settle(page, () => button("Add 1 h 2 min").tap());
+      // The renderer pauses while the phone is scrolled down to the form.
+      await page.evaluate(() => scrollTo(0, 0));
+      await waitTown("houses", 62);
+      await page.reload();
+      await waitTown("houses", 62);
+      assert.equal(await page.locator("#total_hours").inputValue(), "1:02");
+      assert.equal(await page.locator("#night_hours").inputValue(), "0:17");
+      await page.locator("#road_test_date").fill("2028-03-15");
+      await saveProgress();
+      await button(/Edit Night time/).tap();
+      await mins.fill("1");
+      await apply.tap();
+      await settle(page, () => button("Add 1 min").tap());
+      await page.evaluate(() => scrollTo(0, 0));
+      await waitTown("houses", 63);
+      assert.equal(await page.locator("#total_hours").inputValue(), "1:03");
+      assert.equal(await page.locator("#road_test_date").inputValue(), "2028-03-15");
+      assert.deepEqual(problems, []);
+      return;
+    }
     if (scenario === "instruments") {
       const drive = page.locator("#drive-form");
       const button = name => drive.getByRole("button", { name });
@@ -211,17 +262,17 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await waitTown("houses", 0);
       await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
       await button("Increase Night").click();
-      await waitTown("ghosts", 15);
+      await waitTown("ghosts", 90);
       assert.equal(await town.getAttribute("data-houses"), "0", "a pending drive built houses");
-      assert.match(await drive.innerText(), /1.5 h total, including 0.5 h at night/);
+      assert.match(await drive.innerText(), /1 h 30 min total, including 30 min at night/);
       await captureScreenshots(page, "-preview");
 
       // A failed request must leave the pending drive editable.
       await page.route("**/save/drive", route => route.fulfill({ status: 400, body: "Please retry" }));
-      await settle(page, () => button("Add 1.5 hours").click());
+      await settle(page, () => button("Add 1 h 30 min").click());
       assert.deepEqual(await alerts(drive), ["Please retry"]);
       assert.equal(await town.getAttribute("data-houses"), "0");
-      assert.equal(await town.getAttribute("data-ghosts"), "15");
+      assert.equal(await town.getAttribute("data-ghosts"), "90");
       await page.unrouteAll();
 
       // Count values written by the renderer, including intermediate frames.
@@ -231,9 +282,9 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
         new MutationObserver(() => window.drawn.push(Number(el.dataset.houses)))
           .observe(el, { attributes: true, attributeFilter: ["data-houses"] });
       });
-      await settle(page, () => button("Add 1.5 hours").click());
-      await waitTown("houses", 15);
-      assert.ok(await page.evaluate(() => window.drawn.some(n => n > 0 && n < 15)), "houses jumped to the end");
+      await settle(page, () => button("Add 1 h 30 min").click());
+      await waitTown("houses", 90);
+      assert.ok(await page.evaluate(() => window.drawn.some(n => n > 0 && n < 90)), "houses jumped to the end");
       assert.equal(await town.getAttribute("data-ghosts"), "0");
       assert.equal(await page.locator("html").getAttribute("data-sky"), "day");
       assert.equal(await page.locator("#total_hours").inputValue(), "1.5");
@@ -253,23 +304,23 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await button("Increase Night").click();
       // A quick save must not discard an unsaved edit in the totals form.
       await page.locator("#permit_issue_date").fill("2025-01-01");
-      await button("Add 0.5 hours").click();
+      await button("Add 30 min").click();
       assert.match((await alerts(drive))[0], /Save your edits/);
       assert.equal(await page.locator("#permit_issue_date").inputValue(), "2025-01-01");
       await saveProgress();
       assert.equal(await page.locator("#permit_issue_date").inputValue(), "2025-01-01");
-      assert.equal(await button("Add 0.5 hours").isEnabled(), true);
+      assert.equal(await button("Add 30 min").isEnabled(), true);
       assert.equal(await button("Decrease Daytime").isDisabled(), true);
       assert.match(await drive.innerText(), /2 h total, including 1 h at night/);
-      await settle(page, () => button("Add 0.5 hours").click());
-      await waitTown("houses", 20);
-      assert.deepEqual(await page.evaluate(() => window.drawn), [20], "reduced motion animated houses");
+      await settle(page, () => button("Add 30 min").click());
+      await waitTown("houses", 120);
+      assert.deepEqual(await page.evaluate(() => window.drawn), [120], "reduced motion animated houses");
       assert.equal(await page.locator("html").getAttribute("data-sky"), "night");
       assert.equal(await page.locator("#night_hours").inputValue(), "1.0");
       assert.equal(await page.locator("#total_hours").inputValue(), "2.0");
-      assert.match(await drive.innerText(), /2 \/ 10 h/);
+      assert.match(await drive.innerText(), /2 h \/ 10 h/);
       await page.reload();
-      await waitTown("houses", 20);
+      await waitTown("houses", 120);
       await page.locator('nav a[href="#skills"]').click();
       await page.locator('#practice-focus a[href="#requirement-quick-stop"]').click();
       assert.equal(await page.locator("#requirement-quick-stop:target").isVisible(), true);
@@ -306,7 +357,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.equal(await quick.getByRole("button", { name: "Decrease Daytime" }).isDisabled(), true);
       for (const field of ["total_hours", "night_hours"]) {
         const input = page.locator("#" + field);
-        for (const [value, valid] of [[".5", true], ["1000", true], ["1000.0", true], ["1000.1", false], ["1.23", false]]) {
+        for (const [value, valid] of [[".5", true], ["1000", true], ["1000.0", true], ["1000.1", false], ["1.23", false], ["1:45", true], ["1:60", false], ["1000:01", false]]) {
           await input.fill(value);
           assert.equal(await input.evaluate((el) => el.checkValidity()), valid, `${field} validity for ${value}`);
         }

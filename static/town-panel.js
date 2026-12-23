@@ -3,8 +3,17 @@
 (function () {
 	"use strict";
 
-	const tenths = hours => Math.round(Number(hours) * 10);
-	const hours = units => String(Math.round(units) / 10);
+	function minutes(value) {
+		const [h, m] = value.split(":");
+		return m === undefined ? Math.round(Number(h) * 60) : Number(h) * 60 + Number(m);
+	}
+
+	function duration(value) {
+		const h = Math.floor(value / 60);
+		const m = value % 60;
+		if (!m) return h + " h";
+		return (h ? h + " h " : "") + m + " min";
+	}
 	let panel;
 	let saved;
 	let editingTotals = false;
@@ -20,17 +29,17 @@
 
 		const previous = saved;
 		saved = {
-			total: tenths(form.elements.base_total.value),
-			night: tenths(form.elements.base_night.value),
+			total: minutes(form.elements.base_total.value),
+			night: minutes(form.elements.base_night.value),
 		};
 		const feedback = form.querySelector(".save-feedback");
 		if (editingTotals && feedback) editor.append(feedback);
 
 		const day = form.elements.add_day;
 		const night = form.elements.add_night;
-		const used = tenths(form.dataset.used);
-		const cap = tenths(form.dataset.cap);
-		const room = tenths(form.dataset.limit) - saved.total;
+		const used = minutes(form.dataset.used);
+		const cap = minutes(form.dataset.cap);
+		const room = minutes(form.dataset.limit) - saved.total;
 		const submit = form.querySelector("button[type=submit]");
 		const preview = form.querySelector(".preview");
 		const steps = form.querySelectorAll(".step");
@@ -41,54 +50,108 @@
 		if (draft) {
 			day.value = draft.day;
 			night.value = draft.night;
-		} else if (!previous && room >= 10) {
+		} else if (!previous && room >= 60) {
 			day.value = "1";
 		}
 
 		function update() {
-			const sum = tenths(day.value) + tenths(night.value);
+			const sum = minutes(day.value) + minutes(night.value);
 			for (const step of steps) {
-				const value = tenths(step.querySelector("input").value);
-				step.querySelector("b").textContent = hours(value) + " h";
+				const input = step.querySelector("input");
+				const value = minutes(input.value);
+				input.dataset.minutes = value;
+				const button = step.querySelector(".time-value");
+				button.firstElementChild.textContent = value >= 60 && value % 60 ?
+					Math.floor(value / 60) + "h " + value % 60 + "m" : duration(value);
+				button.setAttribute("aria-label", "Edit " + button.dataset.period + " time, " + duration(value));
 				step.firstElementChild.disabled = value === 0;
-				step.lastElementChild.disabled = sum + 5 > room;
+				step.lastElementChild.disabled = sum + 30 > room;
 			}
 			submit.disabled = sum === 0 || sum > room;
-			submit.firstElementChild.textContent = sum ? "Add " + hours(sum) + (sum === 10 ? " hour" : " hours") : "Add hours";
+			submit.firstElementChild.textContent = sum ? "Add " + (sum % 60 ? duration(sum) :
+				sum / 60 + (sum === 60 ? " hour" : " hours")) : "Add hours";
 			ticks.forEach((tick, i) => {
-				const fill = value => Math.max(0, Math.min(10, value - i * 10)) * 10 + "%";
+				const fill = value => Math.max(0, Math.min(60, value - i * 60)) / 60 * 100 + "%";
 				tick.style.setProperty("--used", fill(used));
 				tick.style.setProperty("--pending", fill(used + sum));
 			});
 			if (sum > room) {
 				preview.textContent = "Reduce this drive to stay within " + form.dataset.limit + " total hours.";
 			} else if (sum + used > cap) {
-				preview.textContent = "Only " + hours(cap - used) + " more hours can count this week.";
+				preview.textContent = "Only " + duration(cap - used) + " more can count this week.";
 			} else if (sum) {
-				preview.textContent = "After saving · " + hours(saved.total + sum) +
-					" h total, including " + hours(saved.night + tenths(night.value)) + " h at night";
+				preview.textContent = "After saving · " + duration(saved.total + sum) +
+					" total, including " + duration(saved.night + minutes(night.value)) + " at night";
 			} else {
-				preview.textContent = room < 5 ? "Use Edit current totals for corrections." :
-					hours(cap - used) + " h of weekly credit left";
+				preview.textContent = room === 0 ? "Use Edit current totals for corrections." :
+					duration(cap - used) + " of weekly credit left";
 			}
 			document.dispatchEvent(new CustomEvent("permitpal:draft", {
-				detail: { day: tenths(day.value), night: tenths(night.value) },
+				detail: { day: minutes(day.value), night: minutes(night.value) },
 			}));
 		}
 
-		form.addEventListener("click", event => {
-			const button = event.target.closest("[data-step]");
-			if (!button || button.disabled) return;
-			const input = button.closest(".step").querySelector("input");
-			const delta = Number(button.dataset.step);
-			if (tenths(input.value) + delta < 0 || (delta > 0 && tenths(day.value) + tenths(night.value) + delta > room)) return;
-			input.value = hours(tenths(input.value) + delta);
+		function setDuration(input, value) {
+			input.value = Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0");
 			draft = { day: day.value, night: night.value };
 			if (feedback) feedback.remove();
 			form.querySelector(".form-error").hidden = true;
 			update();
 			// The shared queue must cancel this save if its draft changed.
 			input.dispatchEvent(new Event("input", { bubbles: true }));
+		}
+
+		const dialog = panel.querySelector("#drive-time");
+		const fields = dialog.querySelector("form");
+		const { hours: h, minutes: m } = fields.elements;
+		const error = dialog.querySelector(".duration-error");
+		let editing;
+		function clearError() {
+			error.hidden = true;
+			h.removeAttribute("aria-invalid");
+			m.removeAttribute("aria-invalid");
+		}
+		function invalid(field, message) {
+			error.textContent = message;
+			error.hidden = false;
+			field.setAttribute("aria-invalid", "true");
+			field.focus();
+			field.select();
+		}
+		form.addEventListener("click", event => {
+			const button = event.target.closest(".step button");
+			if (!button || button.disabled) return;
+			const input = button.closest(".step").querySelector("input");
+			const value = minutes(input.value);
+			if (button.hasAttribute("data-step")) {
+				setDuration(input, Math.max(0, value + Number(button.dataset.step)));
+				return;
+			}
+			editing = input;
+			clearError();
+			dialog.querySelector("h2").textContent = button.dataset.period + " driving time";
+			h.value = Math.floor(value / 60);
+			m.value = value % 60;
+			dialog.showModal();
+			h.select();
+		});
+		fields.addEventListener("input", clearError);
+		fields.addEventListener("focusin", event => {
+			if (event.target instanceof HTMLInputElement) event.target.select();
+		});
+		dialog.querySelector("button[type=button]").addEventListener("click", () => dialog.close());
+		fields.addEventListener("submit", event => {
+			event.preventDefault();
+			if (!h.value && !m.value) return invalid(h, "Enter hours or minutes.");
+			if (!h.validity.valid || Number(h.value) > Number(form.dataset.limit)) return invalid(h, "Enter whole hours from 0 to 1000.");
+			if (!m.validity.valid) return invalid(m, "Enter minutes from 0 to 59.");
+			const value = Number(h.value) * 60 + Number(m.value);
+			const other = minutes(editing === day ? night.value : day.value);
+			if (value > Math.max(0, room - other)) {
+				return invalid(h, "This drive would exceed " + form.dataset.limit + " recorded hours.");
+			}
+			setDuration(editing, value);
+			dialog.close();
 		});
 		form.addEventListener("submit", event => {
 			// A quick save would replace any unsubmitted edits below.
@@ -148,8 +211,8 @@
 	document.addEventListener("htmx:beforeRequest", event => {
 		const form = event.detail.elt;
 		if (form.id !== "drive-form") return;
-		const day = Number(form.elements.add_day.value);
-		const night = Number(form.elements.add_night.value);
+		const day = Number(form.elements.add_day.dataset.minutes);
+		const night = Number(form.elements.add_night.dataset.minutes);
 		if (day === night) return;
 		form.addEventListener("htmx:afterRequest", response => {
 			if (response.detail.successful) override(night > day ? "night" : "day");

@@ -57,11 +57,11 @@ func NewDashboard(driver Driver, profile Profile, requirements []Requirement, no
 }
 
 func Percent(value, target float64) int {
-	targetTenths := hourTenths(target)
-	if targetTenths <= 0 {
+	targetMinutes := Minutes(target)
+	if targetMinutes <= 0 {
 		return 0
 	}
-	return max(0, min(100, hourTenths(value)*100/targetTenths))
+	return max(0, min(100, Minutes(value)*100/targetMinutes))
 }
 
 // ReadyConstraint names the requirement that sets a ready estimate's date.

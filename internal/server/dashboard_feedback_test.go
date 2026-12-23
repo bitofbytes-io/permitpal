@@ -28,6 +28,7 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 	}{
 		{name: "save-feedback", check: checkSavedFeedback},
 		{name: "instruments", check: checkDrive},
+		{name: "minutes", check: checkMinutes},
 		{name: "town", check: checkUnrated},
 		{name: "fallback", check: checkDrive},
 		{name: "cumulative-limit", setup: seedLastWeekHours, check: checkCumulativeHours},
@@ -140,5 +141,12 @@ func checkUnrated(t *testing.T, tracker model.Tracker) {
 	}
 	if len(tracker.Profile.HourEntries) > 0 {
 		t.Fatal("demonstration recorded a drive")
+	}
+}
+
+func checkMinutes(t *testing.T, tracker model.Tracker) {
+	p := tracker.Profile
+	if p.TotalHours != model.Hours(63) || p.NightHours != model.Hours(18) || len(p.HourEntries) != 2 {
+		t.Fatalf("minute entries changed: %+v", p)
 	}
 }

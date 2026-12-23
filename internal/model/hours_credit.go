@@ -20,7 +20,7 @@ type WeeklyHours struct {
 type CreditSpan struct {
 	RecordedOn time.Time
 	Night      bool
-	Tenths     int
+	Minutes    int
 }
 
 type HourCredit struct {
@@ -46,8 +46,8 @@ func CreditHours(profile Profile) HourCredit {
 	credit := HourCredit{}
 	var last time.Time
 	for _, entry := range entries {
-		night := min(entry.TotalTenths, entry.NightTenths)
-		day := entry.TotalTenths - night
+		night := min(entry.TotalMinutes, entry.NightMinutes)
+		day := entry.TotalMinutes - night
 		dayDelta, nightDelta := day-previousDay, night-previousNight
 		// Reverse latest dated lots before the opening balance, regardless of
 		// snapshot order. Within each bucket reductions cannot create new credit.
@@ -93,16 +93,16 @@ func CreditHours(profile Profile) HourCredit {
 		sum.night += lot.night
 		weeks[week] = sum
 	}
-	credit.UndatedTotal, credit.UndatedNight = float64(undatedTotal)/10, float64(undatedNight)/10
-	totalTenths, nightTenths := undatedTotal, undatedNight
+	credit.UndatedTotal, credit.UndatedNight = Hours(undatedTotal), Hours(undatedNight)
+	totalMinutes, nightMinutes := undatedTotal, undatedNight
 	for date, lot := range weeks {
-		total := min(WeeklyHourCap*10, lot.day+lot.night)
+		total := min(WeeklyHourCap*60, lot.day+lot.night)
 		night := min(total, lot.night)
 		// Reserve night credit first, then spend each budget in journal order.
 		weeks[date] = hourLot{day: total - night, night: night}
-		totalTenths += total
-		nightTenths += night
-		credit.Weeks = append(credit.Weeks, WeeklyHours{date, float64(total) / 10, float64(night) / 10, float64(lot.day+lot.night) / 10, float64(lot.night) / 10})
+		totalMinutes += total
+		nightMinutes += night
+		credit.Weeks = append(credit.Weeks, WeeklyHours{date, Hours(total), Hours(night), Hours(lot.day + lot.night), Hours(lot.night)})
 	}
 	for _, lot := range lots {
 		if !lot.date.IsZero() {
@@ -115,13 +115,13 @@ func CreditHours(profile Profile) HourCredit {
 			weeks[week] = left
 		}
 		if lot.day > 0 {
-			credit.Timeline = append(credit.Timeline, CreditSpan{RecordedOn: lot.date, Tenths: lot.day})
+			credit.Timeline = append(credit.Timeline, CreditSpan{RecordedOn: lot.date, Minutes: lot.day})
 		}
 		if lot.night > 0 {
-			credit.Timeline = append(credit.Timeline, CreditSpan{RecordedOn: lot.date, Night: true, Tenths: lot.night})
+			credit.Timeline = append(credit.Timeline, CreditSpan{RecordedOn: lot.date, Night: true, Minutes: lot.night})
 		}
 	}
-	credit.TotalHours, credit.NightHours = float64(totalTenths)/10, float64(nightTenths)/10
+	credit.TotalHours, credit.NightHours = Hours(totalMinutes), Hours(nightMinutes)
 	sort.Slice(credit.Weeks, func(i, j int) bool { return credit.Weeks[i].Starts.Before(credit.Weeks[j].Starts) })
 	return credit
 }
@@ -130,18 +130,18 @@ func CreditHours(profile Profile) HourCredit {
 // assigned to today's ISO week. It does not replay hour lots.
 func remainingWeekCredit(credit HourCredit, today time.Time) float64 {
 	week := isoWeekStart(today)
-	creditedTenths := 0
+	creditedMinutes := 0
 	for _, entry := range credit.Weeks {
 		if entry.Starts.Equal(week) {
-			creditedTenths = hourTenths(entry.TotalHours)
+			creditedMinutes = Minutes(entry.TotalHours)
 			break
 		}
 	}
-	remaining := WeeklyHourCap*10 - creditedTenths
+	remaining := WeeklyHourCap*60 - creditedMinutes
 	if remaining < 0 {
 		return 0
 	}
-	return float64(remaining) / 10
+	return Hours(remaining)
 }
 
 // WeekCreditBar is one Monday–Sunday entry week: hours logged that week and
@@ -197,7 +197,7 @@ func WeeklyCreditChart(credit HourCredit, today time.Time) WeekCreditChart {
 			bar.LoggedNight = week.RawNight
 			bar.CreditedTotal = week.TotalHours
 			bar.CreditedNight = week.NightHours
-			bar.Capped = hourTenths(week.RawTotal) > WeeklyHourCap*10
+			bar.Capped = Minutes(week.RawTotal) > WeeklyHourCap*60
 			chart.WindowTotal += week.TotalHours
 			chart.WindowNight += week.NightHours
 		}

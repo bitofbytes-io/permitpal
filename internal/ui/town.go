@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/drywaters/permitpal/internal/model"
 )
@@ -25,29 +24,28 @@ type townState struct {
 }
 
 func townData(d model.Dashboard) townState {
-	tenths := func(hours float64) int { return int(math.Round(hours * 10)) }
 	s := townState{
-		Credited: tenths(d.HourCredit.TotalHours), Night: tenths(d.HourCredit.NightHours),
-		WeekLeft: tenths(d.LastDrive.RemainingHours), Celebrate: len(d.Celebrations) > 0,
+		Credited: model.Minutes(d.HourCredit.TotalHours), Night: model.Minutes(d.HourCredit.NightHours),
+		WeekLeft: model.Minutes(d.LastDrive.RemainingHours), Celebrate: len(d.Celebrations) > 0,
 		Skills: make([]townSkill, 0, len(d.Requirements)), Focus: make([]string, 0, len(d.PracticeFocus)),
 	}
 	// A lot can straddle several increments. Count only the first sixty hours.
-	lots := make([]byte, min((s.Credited+9)/10, int(model.TotalHoursRequired)))
+	lots := make([]byte, min((s.Credited+59)/60, int(model.TotalHoursRequired)))
 	at := 0
 	for _, span := range d.HourCredit.Timeline {
-		for range min(span.Tenths, len(lots)*10-at) {
+		for range min(span.Minutes, len(lots)*60-at) {
 			if span.Night {
-				lots[at/10]++
+				lots[at/60]++
 			}
 			at++
 		}
-		if at == len(lots)*10 {
+		if at == len(lots)*60 {
 			break
 		}
 	}
 	for i, night := range lots {
 		lots[i] = 'd'
-		if night >= 5 {
+		if night >= 30 {
 			lots[i] = 'n'
 		}
 	}

@@ -217,3 +217,65 @@ func TestAddDrive(t *testing.T) {
 		f.save(t, path, drive)
 	})
 }
+
+func TestMinuteDrivesAndCorrections(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, backend string) {
+		f := newFormFixture(t, backend, time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC), time.UTC)
+		f.save(t, "/profile", profileForm("9.3", "1.7", "2025-09-15"))
+		drive := url.Values{
+			"form_driver": {"aiden"}, "base_total": {"9.3"}, "base_night": {"1.7"},
+			"base_entries": {"1"}, "add_day": {"0:45"}, "add_night": {"0:17"},
+		}
+		for _, invalid := range []string{"1:60", "1:-1", ":12", "1:2", "1:2.5", "1000:01"} {
+			drive.Set("add_day", invalid)
+			f.requireRejected(t, "/save/drive", drive, "Enter driving time")
+		}
+		drive.Set("add_day", "0:45")
+		f.save(t, "/save/drive", drive)
+		f.requireRejected(t, "/save/drive", drive, "hours changed")
+		got := f.load(t).Profile
+		if got.TotalHours != model.Hours(620) || got.NightHours != model.Hours(119) || len(got.HourEntries) != 2 {
+			t.Fatalf("minute drive lost precision: %+v", got)
+		}
+		if c := model.CreditHours(got); c.TotalHours != 10 || c.NightHours != model.Hours(119) || !model.WeeklyCreditChart(c, f.now).Weeks[model.ChartWeeks-1].Capped {
+			t.Fatalf("credit=%+v", c)
+		}
+		dates := profileForm("10:20", "1:59", "2025-09-14")
+		dates.Set("base_entries", "1")
+		dates.Set("base_total", "9.3")
+		dates.Set("base_night", "1.7")
+		f.requireRejected(t, "/profile", dates, "hours changed")
+		dates.Set("base_entries", "2")
+		dates.Set("base_total", "10:20")
+		dates.Set("base_night", "1:59")
+		f.save(t, "/profile", dates)
+		if updated := f.load(t).Profile; !reflect.DeepEqual(updated.HourEntries, got.HourEntries) || model.DateValue(updated.PermitIssueDate) != "2025-09-14" {
+			t.Fatalf("date edit changed the journal: %+v", updated)
+		}
+
+		f.now = f.now.AddDate(0, 0, 7)
+		drive.Set("base_total", "10:20")
+		drive.Set("base_night", "1:59")
+		drive.Set("base_entries", "2")
+		drive.Set("add_day", "0:00")
+		drive.Set("add_night", "0:01")
+		f.save(t, "/save/drive", drive)
+		if c := model.CreditHours(f.load(t).Profile); c.TotalHours != model.Hours(601) || c.NightHours != 2 {
+			t.Fatalf("single night minute in new week: %+v", c)
+		}
+		f.save(t, "/profile", profileForm("10:20", "1:59", "2025-09-14"))
+		if c := model.CreditHours(f.load(t).Profile); c.TotalHours != 10 || c.NightHours != model.Hours(119) {
+			t.Fatalf("minute correction=%+v", c)
+		}
+	})
+}
+
+func TestHourFormatRoundTripsEveryMinute(t *testing.T) {
+	for i := 0; i <= model.MaxRecordedHours*60; i++ {
+		want := model.Hours(i)
+		got, err := parseHours(model.FormatHours(want))
+		if err != nil || got != want {
+			t.Fatalf("minute %d returned %v, %v", i, got, err)
+		}
+	}
+}

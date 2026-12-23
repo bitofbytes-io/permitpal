@@ -27,28 +27,33 @@ templ stepper(label, name string, night bool) {
 			{ label }
 		</span>
 		<div class="step">
-			<button type="button" data-step="-5" aria-label={ "Decrease " + label }>
+			<button type="button" data-step="-30" aria-label={ "Decrease " + label }>
 				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg>
 			</button>
-			<input type="text" inputmode="decimal" aria-label={ label + " hours" } name={ name } value="0"/>
-			<b aria-live="polite">0 h</b>
-			<button type="button" data-step="5" aria-label={ "Increase " + label }>
+			<input type="text" pattern={ model.RecordedHoursPattern } title="Enter H:MM or decimal hours" aria-label={ label + " hours" } name={ name } value="0"/>
+			<button type="button" class="time-value" data-period={ label } aria-haspopup="dialog" aria-controls="drive-time"><span aria-live="polite">0 h</span></button>
+			<button type="button" data-step="30" aria-label={ "Increase " + label }>
 				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>
 			</button>
 		</div>
 	</div>
 }
 
+templ hourBaseline(profile model.Profile) {
+	<input type="hidden" name="base_total" value={ model.FormatHours(profile.TotalHours) }/>
+	<input type="hidden" name="base_night" value={ model.FormatHours(profile.NightHours) }/>
+	<input type="hidden" name="base_entries" value={ strconv.Itoa(len(profile.HourEntries)) }/>
+}
+
 templ quickEntry(d model.Dashboard, savedMessage string) {
 	{{ used := model.WeeklyHourCap - d.LastDrive.RemainingHours }}
 	<form id="drive-form" class="quick" method="post" action="/save/drive" hx-post="/save/drive" hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt={ progressControls } data-used={ model.FormatHours(used) } data-cap={ strconv.Itoa(model.WeeklyHourCap) } data-limit={ strconv.Itoa(model.MaxRecordedHours) }>
 		<input type="hidden" name="form_driver" value={ d.Driver.Username }/>
-		<input type="hidden" name="base_total" value={ model.FormatHours(d.Profile.TotalHours) }/>
-		<input type="hidden" name="base_night" value={ model.FormatHours(d.Profile.NightHours) }/>
-		<input type="hidden" name="base_entries" value={ strconv.Itoa(len(d.Profile.HourEntries)) }/>
+		@hourBaseline(d.Profile)
 		if savedMessage != "" {
 			<p class="save-feedback" role="status">{ savedMessage }</p>
 		}
+		<noscript><p>Enter hours and minutes (0:45) or decimal hours (1.5).</p></noscript>
 		<div class="quick-controls">
 			@stepper("Daytime", "add_day", false)
 			@stepper("Night", "add_night", true)
@@ -62,7 +67,7 @@ templ quickEntry(d model.Dashboard, savedMessage string) {
 		<div>
 			<div class="week-usage">
 				<span>This week</span>
-				<b>{ compactHours(used) } / { fmt.Sprint(model.WeeklyHourCap) } h</b>
+				<b>{ driveDuration(used) } / { fmt.Sprint(model.WeeklyHourCap) } h</b>
 			</div>
 			<div class="ticks" aria-hidden="true">
 				for range model.WeeklyHourCap {
@@ -72,4 +77,18 @@ templ quickEntry(d model.Dashboard, savedMessage string) {
 			<p class={ "last-entry", templ.KV("stale", d.LastDrive.Stale) }>{ lastEntry(d.LastDrive) }</p>
 		</div>
 	</form>
+	<dialog id="drive-time" aria-labelledby="drive-time-title">
+		<form method="dialog" novalidate>
+			<h2 id="drive-time-title">Driving time</h2>
+			<div class="duration-fields">
+				<label>Hours<input name="hours" type="text" inputmode="numeric" pattern="[0-9]{1,4}" autocomplete="off"/></label>
+				<label>Minutes<input name="minutes" type="text" inputmode="numeric" pattern="[0-5]?[0-9]" autocomplete="off"/></label>
+			</div>
+			<p class="duration-error" role="alert" hidden></p>
+			<div class="duration-actions">
+				<button type="button">Cancel</button>
+				<button type="submit" class="primary">Set time</button>
+			</div>
+		</form>
+	</dialog>
 }

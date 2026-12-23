@@ -51,7 +51,7 @@ func TestLegacyAndOldWriterChangesRemainUndated(t *testing.T) {
 	if c.UndatedTotal != 34.5 || c.TotalHours != 35.5 {
 		t.Fatalf("correction=%+v", c)
 	}
-	invalid := CreditHours(Profile{TotalHours: 3, NightHours: 5, HourEntries: []HourEntry{{TotalTenths: 30, NightTenths: 50}}})
+	invalid := CreditHours(Profile{TotalHours: 3, NightHours: 5, HourEntries: []HourEntry{{TotalMinutes: 180, NightMinutes: 300}}})
 	if invalid.TotalHours != 3 || invalid.NightHours != 3 {
 		t.Fatal(invalid)
 	}

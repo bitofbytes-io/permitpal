@@ -29,7 +29,7 @@ func TestTownUpdates(t *testing.T) {
 			if err := json.Unmarshal([]byte(html.UnescapeString(tag[1])), &state); err != nil {
 				t.Fatal(err)
 			}
-			if state.Houses != houses || state.Credited != total || state.Night != night || state.WeekLeft != 100-total ||
+			if state.Houses != houses || state.Credited != total || state.Night != night || state.WeekLeft != 600-total ||
 				len(state.Skills) != 17 || state.Skills[0].Key != "quick-stop" || state.Skills[0].Rating != rating ||
 				state.Celebrate != celebrate || len(state.Focus) != 3 || state.Test != "No test booked" {
 				t.Fatalf("unexpected town %+v", state)
@@ -40,8 +40,8 @@ func TestTownUpdates(t *testing.T) {
 			"form_driver": {"aiden"}, "base_total": {"0"}, "base_night": {"0"},
 			"base_entries": {"0"}, "add_day": {"10"}, "add_night": {"1.5"},
 		}
-		check(f.save(t, "/save/drive", drive), "ddddddddnn", "not_rated", 100, 15, true, true)
-		check(f.save(t, "/profile", profileForm("2.5", "0.5", "")), "ddn", "not_rated", 25, 5, false, true)
-		check(f.save(t, "/requirements/quick-stop", url.Values{"rating": {"good"}}), "ddn", "good", 25, 5, false, true)
+		check(f.save(t, "/save/drive", drive), "ddddddddnn", "not_rated", 600, 90, true, true)
+		check(f.save(t, "/profile", profileForm("2.5", "0.5", "")), "ddn", "not_rated", 150, 30, false, true)
+		check(f.save(t, "/requirements/quick-stop", url.Values{"rating": {"good"}}), "ddn", "good", 150, 30, false, true)
 	})
 }

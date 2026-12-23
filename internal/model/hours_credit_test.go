@@ -67,26 +67,38 @@ func TestCreditTimeline(t *testing.T) {
 		c := CreditHours(p)
 		var total, night int
 		for _, s := range c.Timeline {
-			total += s.Tenths
+			total += s.Minutes
 			if s.Night {
-				night += s.Tenths
+				night += s.Minutes
 			}
 		}
-		if total != hourTenths(c.TotalHours) || night != hourTenths(c.NightHours) || !slices.Equal(c.Timeline, want) {
+		if total != Minutes(c.TotalHours) || night != Minutes(c.NightHours) || !slices.Equal(c.Timeline, want) {
 			t.Fatalf("credit %+v, want spans %+v", c, want)
 		}
 	}
-	d, n := CreditSpan{Tenths: 20}, CreditSpan{Night: true, Tenths: 5}
+	d, n := CreditSpan{Minutes: 120}, CreditSpan{Night: true, Minutes: 30}
 	check(d, n)
 	mon := dateOn("2026-01-05")
 	tue, next := mon.AddDate(0, 0, 1), mon.AddDate(0, 0, 7)
 	p = saveHours(p, 13.5, 1.5, mon)
 	p = saveHours(p, 15.5, 3.5, tue)
-	check(d, n, CreditSpan{mon, false, 70}, CreditSpan{mon, true, 10}, CreditSpan{tue, true, 20})
+	check(d, n, CreditSpan{mon, false, 420}, CreditSpan{mon, true, 60}, CreditSpan{tue, true, 120})
 	p = saveHours(p, 11.5, 2.5, next)
-	check(d, n, CreditSpan{mon, false, 70}, CreditSpan{mon, true, 10}, CreditSpan{tue, true, 10})
+	check(d, n, CreditSpan{mon, false, 420}, CreditSpan{mon, true, 60}, CreditSpan{tue, true, 60})
 	p = saveHours(p, 11.5, 4.5, next)
-	check(d, n, CreditSpan{mon, false, 50}, CreditSpan{mon, true, 10}, CreditSpan{tue, true, 10}, CreditSpan{next, true, 20})
+	check(d, n, CreditSpan{mon, false, 300}, CreditSpan{mon, true, 60}, CreditSpan{tue, true, 60}, CreditSpan{next, true, 120})
 	p = saveHours(p, 0, 0, time.Date(2026, 1, 13, 0, 0, 0, 0, time.UTC))
 	check()
+}
+
+func TestLastMinuteOfRequirement(t *testing.T) {
+	p := Profile{TotalHours: Hours(3599), NightHours: Hours(599)}
+	credit := CreditHours(p)
+	if hoursShort(credit.TotalHours, 60) != Hours(1) || hoursShort(credit.NightHours, 10) != Hours(1) || Percent(credit.TotalHours, 60) != 99 {
+		t.Fatalf("credited the final minute early: %+v", credit)
+	}
+	next := saveHours(p, 60, 10, dateOn("2026-05-01"))
+	if earned := NewMilestones(p, next); len(earned) != 2 {
+		t.Fatalf("expected both badges on the final minute, got %v", earned)
+	}
 }
