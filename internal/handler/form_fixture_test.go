@@ -168,11 +168,12 @@ func TestAddDrive(t *testing.T) {
 		f.save(t, "/profile", initial)
 		drive := url.Values{
 			"form_driver": {"aiden"}, "base_total": {"9.3"}, "base_night": {"1.7"},
-			"add_day": {"0.5"}, "add_night": {"0.5"},
+			"base_entries": {"1"},
+			"add_day":      {"0.5"}, "add_night": {"0.5"},
 		}
 		for key, value := range map[string]string{
 			"form_driver": "caleb", "base_total": "9", "base_night": "1.5",
-			"add_day": "-1", "add_night": "0.05",
+			"add_day": "-1", "add_night": "0.05", "base_entries": "",
 		} {
 			original := drive.Get(key)
 			drive.Set(key, value)
@@ -208,5 +209,11 @@ func TestAddDrive(t *testing.T) {
 		if credit := model.CreditHours(p); credit.TotalHours != 10 || credit.NightHours != 2.2 {
 			t.Fatalf("weekly credit = %+v", credit)
 		}
+		// A correction can restore the same totals. A retry of the old
+		// quick add must not undo it, even with an identical timestamp.
+		f.save(t, "/profile", initial)
+		f.requireRejected(t, path, drive, "hours changed")
+		drive.Set("base_entries", "3")
+		f.save(t, path, drive)
 	})
 }

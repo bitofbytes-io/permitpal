@@ -142,6 +142,13 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.deepEqual(await statuses(panel), ["Progress saved"]);
       assert.equal(await button("Add hours").isDisabled(), true);
 
+      // A rejected editor save must leave the empty quick entry disabled.
+      await page.locator("#night_hours").fill("3");
+      await saveProgress();
+      assert.equal(await button("Add hours").isDisabled(), true);
+      assert.equal(await button("Decrease Night").isDisabled(), true);
+      await page.locator("#night_hours").fill("0.5");
+
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.getByRole("button", {name: "Night", exact: true}).click();
       assert.equal(await night.isVisible(), true);
@@ -152,7 +159,11 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await button("Add 0.5 hours").click();
       assert.match((await alerts(drive))[0], /Save your edits/);
       assert.equal(await page.locator("#permit_issue_date").inputValue(), "2025-01-01");
-      await page.locator("#permit_issue_date").fill("");
+      await saveProgress();
+      assert.equal(await page.locator("#permit_issue_date").inputValue(), "2025-01-01");
+      assert.equal(await button("Add 0.5 hours").isEnabled(), true);
+      assert.equal(await button("Decrease Daytime").isDisabled(), true);
+      assert.match(await drive.innerText(), /2 h total, including 1 h at night/);
       await settle(page, () => button("Add 0.5 hours").click());
       assert.equal(await night.isVisible(), true);
       assert.equal(await reading(night), "1");
@@ -182,9 +193,18 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await saveProgress(); // An unchanged next-week submit earns nothing.
       assert.match(await credit.innerText(), /11.0 total, including 11.0 night/);
       await captureScreenshots(page, "-cumulative");
+      const quick = page.locator("#drive-form");
+      assert.equal(await quick.getByRole("button", { name: "Add hours" }).isDisabled(), true);
+      await quick.getByRole("button", { name: "Increase Daytime" }).click();
+      await quick.getByRole("button", { name: "Increase Daytime" }).click();
       await page.locator("#total_hours").fill("1000");
       await saveProgress();
       assert.deepEqual(await alerts(progress), []);
+      // The correction left no room for the draft. Allow reducing it to zero.
+      assert.equal(await quick.getByRole("button", { name: "Add 1 hour" }).isDisabled(), true);
+      await quick.getByRole("button", { name: "Decrease Daytime" }).click();
+      await quick.getByRole("button", { name: "Decrease Daytime" }).click();
+      assert.equal(await quick.getByRole("button", { name: "Decrease Daytime" }).isDisabled(), true);
       for (const field of ["total_hours", "night_hours"]) {
         const input = page.locator("#" + field);
         for (const [value, valid] of [[".5", true], ["1000", true], ["1000.0", true], ["1000.1", false], ["1.23", false]]) {

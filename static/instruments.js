@@ -11,6 +11,7 @@
 	let panel;
 	let saved;
 	let editingTotals = false;
+	let draft;
 
 	function selectDial(name) {
 		mode = name;
@@ -140,9 +141,15 @@
 		const preview = form.querySelector(".preview");
 		const steps = form.querySelectorAll(".step");
 		const ticks = form.querySelectorAll(".ticks i");
-		// A new entry starts with a one-hour shortcut. After
-		// saving, reset to zero to avoid adding the same drive twice.
-		if (!previous && room >= 10) day.value = "1";
+		// Carry explicit edits across a full-editor swap. A successful
+		// quick add consumes the draft. The initial shortcut is not an edit.
+		if (!editingTotals) draft = undefined;
+		if (draft) {
+			day.value = draft.day;
+			night.value = draft.night;
+		} else if (!previous && room >= 10) {
+			day.value = "1";
+		}
 
 		function update(changed) {
 			const sum = tenths(day.value) + tenths(night.value);
@@ -152,14 +159,16 @@
 				step.firstElementChild.disabled = value === 0;
 				step.lastElementChild.disabled = sum + 5 > room;
 			}
-			submit.disabled = sum === 0;
+			submit.disabled = sum === 0 || sum > room;
 			submit.firstElementChild.textContent = sum ? "Add " + hours(sum) + (sum === 10 ? " hour" : " hours") : "Add hours";
 			ticks.forEach((tick, i) => {
 				const fill = value => Math.max(0, Math.min(10, value - i * 10)) * 10 + "%";
 				tick.style.setProperty("--used", fill(used));
 				tick.style.setProperty("--pending", fill(used + sum));
 			});
-			if (sum + used > cap) {
+			if (sum > room) {
+				preview.textContent = "Reduce this drive to stay within " + form.dataset.limit + " total hours.";
+			} else if (sum + used > cap) {
 				preview.textContent = "Only " + hours(cap - used) + " more hours can count this week.";
 			} else if (sum) {
 				preview.textContent = "After saving · " + hours(saved.total.total + sum) +
@@ -179,8 +188,9 @@
 			if (!button || button.disabled) return;
 			const input = button.closest(".step").querySelector("input");
 			const delta = Number(button.dataset.step);
-			if (tenths(input.value) + delta < 0 || tenths(day.value) + tenths(night.value) + delta > room) return;
+			if (tenths(input.value) + delta < 0 || (delta > 0 && tenths(day.value) + tenths(night.value) + delta > room)) return;
 			input.value = hours(tenths(input.value) + delta);
+			draft = { day: day.value, night: night.value };
 			if (input === day) selectDial("total");
 			if (feedback) feedback.remove();
 			form.querySelector(".form-error").hidden = true;

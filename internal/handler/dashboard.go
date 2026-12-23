@@ -125,11 +125,16 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 	h.saveProfile(w, r, driver, change, recordedAt)
 }
 
-// AddDrive uses the displayed starting totals so a retry or a stale tab
+// AddDrive checks the starting totals and journal length so a retry or a stale tab
 // cannot count a drive twice. Date changes belong to the full editor.
 func (h *DashboardHandler) AddDrive(w http.ResponseWriter, r *http.Request) {
 	driver, _ := middleware.DriverFromContext(r.Context())
 	if !readDashboardForm(w, r, driver) {
+		return
+	}
+	entries, err := strconv.Atoi(r.PostForm.Get("base_entries"))
+	if err != nil || entries < 0 {
+		http.Error(w, "Reload the dashboard before adding time.", http.StatusBadRequest)
 		return
 	}
 	total, totalErr := parseHours(r.PostForm.Get("base_total"))
@@ -143,7 +148,7 @@ func (h *DashboardHandler) AddDrive(w http.ResponseWriter, r *http.Request) {
 	change := model.ProfileChange{
 		TotalHours:          math.Round((total+daytime+afterDark)*10) / 10,
 		NightHours:          math.Round((night+afterDark)*10) / 10,
-		ExpectedHours:       &model.RecordedHours{Total: total, Night: night},
+		ExpectedHours:       &model.RecordedHours{Total: total, Night: night, Entries: entries},
 		KeepPermitIssueDate: true, KeepRoadTestDate: true,
 	}
 	if change.TotalHours > model.MaxRecordedHours {

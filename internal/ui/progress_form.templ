@@ -6,8 +6,8 @@ import (
 	"github.com/drywaters/permitpal/internal/model"
 )
 
-// Both editors replace the progress panel. Freeze both during a save.
-const progressControls = "#progress-form button, #progress-form input, #drive-form button, #drive-form input"
+// htmx re-enables every matched control, even after a rejected save.
+const progressControls = "#progress-form button:enabled, #progress-form input:enabled, #drive-form button:enabled, #drive-form input:enabled"
 templ ProgressForm(profile model.Profile, form FormState) {
 	{{ savePath := "/save/profile" }}
 	<form id="progress-form" class="progress-form" method="post" action={ savePath } hx-post={ savePath } hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt={ progressControls }>

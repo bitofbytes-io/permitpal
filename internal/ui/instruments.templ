@@ -113,6 +113,7 @@ templ quickEntry(d model.Dashboard, savedMessage string) {
 		<input type="hidden" name="form_driver" value={ d.Driver.Username }/>
 		<input type="hidden" name="base_total" value={ model.FormatHours(d.Profile.TotalHours) }/>
 		<input type="hidden" name="base_night" value={ model.FormatHours(d.Profile.NightHours) }/>
+		<input type="hidden" name="base_entries" value={ strconv.Itoa(len(d.Profile.HourEntries)) }/>
 		<div>
 			<h1>Add driving time</h1>
 			if savedMessage != "" {

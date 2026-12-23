@@ -66,10 +66,13 @@ type ProfileChange struct {
 
 type RecordedHours struct {
 	Total, Night float64
+	// The journal only grows, including when a correction restores old totals.
+	Entries int
 }
 
 func (c ProfileChange) MatchesHours(p Profile) bool {
-	return c.ExpectedHours == nil || (c.ExpectedHours.Total == p.TotalHours && c.ExpectedHours.Night == p.NightHours)
+	want := c.ExpectedHours
+	return want == nil || (want.Entries == len(p.HourEntries) && want.Total == p.TotalHours && want.Night == p.NightHours)
 }
 
 func (c ProfileChange) Apply(previous Profile, at time.Time) Profile {

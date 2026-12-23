@@ -4,11 +4,11 @@ PermitPal is a self-hosted Go dashboard for tracking progress toward the North C
 
 ## Dashboard
 
-**Today** shows recorded hours on the Total and Night gauges. Use the half-hour controls to add daytime and night driving. Night driving increases both totals. Quick entry starts with one daytime hour selected and resets to zero after an in-place save. The orange marker previews the addition. The white needle and readout animate when the server confirms the save, or update immediately with reduced motion enabled. The needle stops at the goal while the number keeps counting. Hours left use weekly credit.
+**Today** shows recorded hours on the Total and Night gauges. Use the half-hour controls to add daytime and night driving. Night driving increases both totals. Quick entry starts with one daytime hour selected and resets to zero after adding a drive. If you adjust the quick entry and then save totals or dates in place, your pending drive stays editable. The orange marker previews the addition. The white needle and readout animate when the server confirms the save, or update immediately with reduced motion enabled. The needle stops at the goal while the number keeps counting. Hours left use weekly credit.
 
 Use **Hours** to correct cumulative totals, enter tenths of an hour, edit dates or review the weekly chart. Without JavaScript, both gauges show their saved values and the full editor remains available. **Skills** includes practice suggestions and the checklist. **Road test** shows appointment warnings and outstanding requirements. The account menu includes logout.
 
-Quick entry posts to `/save/drive` with the displayed starting totals. The store checks them under the same lock as the update. If another save has changed those totals, reload to review them before adding time. A quick add preserves the saved dates. Older replicas return 404 for this route during rollout.
+Quick entry posts to `/save/drive` with the displayed starting totals and the length of the hour journal. The store checks both under the same lock as the update. If a drive or correction has been saved in the meantime, reload to review it before adding time. A quick add preserves the saved dates. Older replicas return 404 for this route during rollout.
 
 ## Recorded hours and weekly credit
 
