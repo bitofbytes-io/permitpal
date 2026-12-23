@@ -35,15 +35,15 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 			<button class="clear-rating" type="submit" name="clear_rating" value="true" hx-post={ savePath } hx-include="closest form" hx-vals='{"clear_rating":"true"}' aria-label={ "Clear rating for " + req.Title }>Clear rating</button>
 		</div>
 		<label class="status-cell status-cell--bad">
-			<span class="sr-only">Bad</span>
+			<span>Bad</span>
 			<input type="radio" name="rating" value="bad" checked?={ req.Rating == model.RatingBad }/>
 		</label>
 		<label class="status-cell status-cell--fair">
-			<span class="sr-only">Fair</span>
+			<span>Fair</span>
 			<input type="radio" name="rating" value="fair" checked?={ req.Rating == model.RatingFair }/>
 		</label>
 		<label class="status-cell status-cell--good">
-			<span class="sr-only">Good</span>
+			<span>Good</span>
 			<input type="radio" name="rating" value="good" checked?={ req.Rating == model.RatingGood }/>
 		</label>
 		if status := masteredStatus(req); status != "" && form.Draft == nil {
@@ -53,12 +53,12 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 			</label>
 		} else {
 			<label class="date-field">
-				<span class="sr-only">Last rated</span>
+				<span class="field-caption">Last rated</span>
 				<input name="rated_on" type="date" disabled?={ form.omitted("rated_on") } value={ form.value("rated_on", model.DateValue(req.RatedOn)) }/>
 			</label>
 		}
 		<label class="notes-field">
-			<span class="sr-only">Notes</span>
+			<span class="field-caption">Notes</span>
 			<input name="notes" disabled?={ form.omitted("notes") } value={ form.value("notes", req.Notes) }/>
 		</label>
 		<button class="row-save" type="submit" aria-label={ "Update " + req.Title }>
@@ -75,6 +75,7 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 templ RequirementUpdate(req model.Requirement, dashboard model.Dashboard) {
 	@RequirementRow(req, "Saved", FormState{Username: dashboard.Driver.Username})
 	@PracticeFocus(dashboard, true)
+	@practiceSummary(dashboard, true)
 	@RoadTestReadinessCard(dashboard, true)
 	@ReadyEstimateSign(dashboard, true)
 }

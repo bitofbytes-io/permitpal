@@ -59,6 +59,17 @@ type ProfileChange struct {
 	TotalHours, NightHours                float64
 	PermitIssueDate, RoadTestDate         *time.Time
 	KeepPermitIssueDate, KeepRoadTestDate bool
+	// Quick entry previews an increase from these totals. Compare them
+	// under the profile lock before writing the previewed values.
+	ExpectedHours *RecordedHours
+}
+
+type RecordedHours struct {
+	Total, Night float64
+}
+
+func (c ProfileChange) MatchesHours(p Profile) bool {
+	return c.ExpectedHours == nil || (c.ExpectedHours.Total == p.TotalHours && c.ExpectedHours.Night == p.NightHours)
 }
 
 func (c ProfileChange) Apply(previous Profile, at time.Time) Profile {

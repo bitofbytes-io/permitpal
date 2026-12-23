@@ -6,11 +6,11 @@ import (
 	"github.com/drywaters/permitpal/internal/model"
 )
 
-// ProgressForm is the sidebar form that records total hours, night hours and
-// the permit issue date. Its response replaces #progress-panel.
+// Both editors replace the progress panel. Freeze both during a save.
+const progressControls = "#progress-form button, #progress-form input, #drive-form button, #drive-form input"
 templ ProgressForm(profile model.Profile, form FormState) {
 	{{ savePath := "/save/profile" }}
-	<form id="progress-form" class="progress-form" method="post" action={ savePath } hx-post={ savePath } hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="#progress-form button, #progress-form input">
+	<form id="progress-form" class="progress-form" method="post" action={ savePath } hx-post={ savePath } hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt={ progressControls }>
 		<input type="hidden" name="form_driver" value={ form.Username }/>
 		@hourInput("total_hours", "Total hours", form.value("total_hours", model.FormatHours(profile.TotalHours)))
 		@hourInput("night_hours", "Night hours", form.value("night_hours", model.FormatHours(profile.NightHours)))
@@ -19,7 +19,7 @@ templ ProgressForm(profile model.Profile, form FormState) {
 		<label for="road_test_date">Road test appointment (optional)</label>
 		<input id="road_test_date" name="road_test_date" type="date" disabled?={ form.omitted("road_test_date") } value={ form.value("road_test_date", model.DateValue(profile.RoadTestDate)) }/>
 		<p class="entry-note">Keep recording current totals beyond 60 total and 10 night hours when needed. Increases count in the Monday–Sunday week saved, using the entry date rather than the drive date. Corrections remove the newest matching hours first.</p>
-		<button type="submit">Save progress</button>
+		<button type="submit" class="primary">Save progress</button>
 		<p class="form-error" role="alert" hidden></p>
 	</form>
 }

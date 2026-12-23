@@ -84,6 +84,7 @@ func (s *Server) Router() http.Handler {
 		// New forms use these routes with and without htmx. A previous replica
 		// must never accept a save without checking the rendered driver.
 		r.Post("/save/profile", dashboardHandler.UpdateProfile)
+		r.Post("/save/drive", dashboardHandler.AddDrive)
 		r.Post("/save/requirements/{key}", dashboardHandler.UpdateRequirement)
 	})
 

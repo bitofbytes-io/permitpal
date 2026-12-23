@@ -100,6 +100,73 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     const progress = page.locator("form.progress-form");
     const panel = page.locator("#progress-panel");
     const saveProgress = () => settle(page, () => progress.getByRole("button", { name: "Save progress" }).click());
+    if (scenario === "instruments") {
+      const drive = page.locator("#drive-form");
+      const button = name => drive.getByRole("button", { name });
+      const gauge = name => panel.locator('[data-mode="' + name + '"]');
+      const total = gauge("total");
+      const night = gauge("night");
+      const reading = dial => dial.locator(".readout strong").innerText();
+      const angle = dial => dial.locator(".needle").getAttribute("transform");
+      const initial = await angle(total);
+      await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+      await button("Increase Night").click();
+      assert.equal(await reading(total), "0");
+      assert.equal(await angle(total), initial, "a pending drive moved the saved needle");
+      assert.match(await drive.innerText(), /1.5 h total, including 0.5 h at night/);
+      await captureScreenshots(page, "-preview");
+
+      // A failed request must leave the pending drive editable.
+      await page.route("**/save/drive", route => route.fulfill({ status: 400, body: "Please retry" }));
+      await settle(page, () => button("Add 1.5 hours").click());
+      assert.deepEqual(await alerts(drive), ["Please retry"]);
+      assert.equal(await angle(total), initial);
+      await page.unrouteAll();
+
+      // Sample the actual SVG over the animation, including intermediate frames.
+      await page.evaluate(() => {
+        window.angles = new Set();
+        function sample() {
+          window.angles.add(document.querySelector('[data-mode="total"] .needle').getAttribute("transform"));
+          if (document.querySelector('[data-mode="total"] .readout strong').textContent !== "1.5") {
+            requestAnimationFrame(sample);
+          }
+        }
+        sample();
+      });
+      await settle(page, () => button("Add 1.5 hours").click());
+      await page.waitForFunction(() => document.querySelector('[data-mode="total"] .readout strong').textContent === "1.5");
+      assert.ok(await page.evaluate(() => window.angles.size > 2), "needle jumped directly to the end");
+      assert.equal(await page.locator("#total_hours").inputValue(), "1.5");
+      assert.equal(await page.locator("#night_hours").inputValue(), "0.5");
+      assert.deepEqual(await statuses(panel), ["Progress saved"]);
+      assert.equal(await button("Add hours").isDisabled(), true);
+
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.getByRole("button", {name: "Night", exact: true}).click();
+      assert.equal(await night.isVisible(), true);
+      assert.equal(await total.isVisible(), false);
+      await button("Increase Night").click();
+      // A quick save must not discard an unsaved edit in the totals form.
+      await page.locator("#permit_issue_date").fill("2025-01-01");
+      await button("Add 0.5 hours").click();
+      assert.match((await alerts(drive))[0], /Save your edits/);
+      assert.equal(await page.locator("#permit_issue_date").inputValue(), "2025-01-01");
+      await page.locator("#permit_issue_date").fill("");
+      await settle(page, () => button("Add 0.5 hours").click());
+      assert.equal(await night.isVisible(), true);
+      assert.equal(await reading(night), "1");
+      assert.equal(await reading(total), "2");
+      assert.match(await drive.innerText(), /2 \/ 10 h/);
+      await page.reload();
+      assert.equal(await reading(total), "2");
+      await page.locator('nav a[href="#skills"]').click();
+      await page.locator('#practice-focus a[href="#requirement-quick-stop"]').click();
+      assert.equal(await page.locator("#requirement-quick-stop:target").isVisible(), true);
+      assert.deepEqual(problems, []);
+      return;
+    }
+
 
     if (scenario === "cumulative-limit") {
       // The server fixture recorded 60 total/20 night last week. Only 10 of

@@ -12,17 +12,20 @@ templ PracticeFocus(dashboard model.Dashboard, outOfBand bool) {
 			hx-swap-oob="outerHTML"
 		}
 	>
-		<div class="practice-heading">
-			<span class="traffic-cone-icon" aria-hidden="true"></span>
-			<div>
-				<h2>Practice focus</h2>
-			</div>
-		</div>
-		<ol>
-			for _, req := range dashboard.PracticeFocus {
-				<li>{ req.Title }</li>
-			}
-		</ol>
-		<p class="practice-note">Focus on these skills during your next few drives.</p>
+		<h2>Practice focus</h2>
+		if len(dashboard.PracticeFocus) > 0 {
+			<ol>
+				for _, req := range dashboard.PracticeFocus {
+					<li>
+						<a href={ "#requirement-" + req.Key }>
+							{ req.Title }
+							@arrow()
+						</a>
+					</li>
+				}
+			</ol>
+		} else {
+			<p>All skills mastered.</p>
+		}
 	</section>
 }
