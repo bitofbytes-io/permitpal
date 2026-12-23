@@ -792,8 +792,9 @@ function start(THREE) {
       return o;
     });
   function drive(o, time) {
-    const t = still.matches ? o.T * 0.42 : (time + o.phase) % o.T,
-      r = o.rating,
+    const demonstrating = o === sel && demoStart !== null && time >= demoStart;
+    const t = still.matches ? o.T * 0.42 : demonstrating ? time - demoStart : (time + o.phase) % o.T;
+    const r = demonstrating ? "good" : o.rating,
       wob = r === "bad" ? 1 : r === "fair" ? 0.28 : 0;
     // An unrated skill has not been driven yet, so its car waits at the start.
     let [x, z, a] = sample(o.K, r ? Math.min(t, o.T - 0.5) : 0);
@@ -815,7 +816,7 @@ function start(THREE) {
       g.position.y = hill(x) + 0.1;
       g.rotation.z = Math.atan2(hill(x + 0.3) - hill(x - 0.3), 0.6);
     }
-    const s = r && !still.matches ? Math.min(1, t / 0.3, (o.T - t) / 0.3) : 1;
+    const s = r && !still.matches ? Math.min(1, demonstrating ? 1 : t / 0.3, (o.T - t) / 0.3) : 1;
     g.scale.setScalar(Math.max(0.001, s) * (o.on ? 1.12 : 1));
     const br = r && t > o.brake[0] && t < o.brake[1],
       blink = Math.sin(time * 9) > 0;
@@ -909,6 +910,9 @@ function start(THREE) {
       o.rating = rating === "not_rated" ? "" : rating;
       o.c.paintM.color.set(tint[o.rating]);
     });
+    focusKeys = state.focus;
+    tag("test", state.test, "test");
+    if (sel) document.getElementById("requirement-" + sel.key)?.classList.add("selected");
     if (state.celebrate && !still.matches) ripple = 0;
     plan();
   }
@@ -949,6 +953,163 @@ function start(THREE) {
     if (stage.dataset.houses !== value) stage.dataset.houses = value;
     if (moving || ripple >= 0) requestDraw();
   }
+
+  let sel = null,
+    down = null,
+    demoStart = null;
+  const home = document.getElementById("whole-town");
+  const edit = document.getElementById("edit-skill");
+  const skillKey = () => (location.hash.startsWith("#requirement-") ? location.hash.slice(13) : "");
+  function selectSkill(key) {
+    sel = cars.find((o) => o.key === key) || null;
+    for (const o of cars) {
+      o.on = o === sel;
+      o.ring.visible = o.on;
+    }
+    stage.dataset.selected = sel?.key || "";
+    home.hidden = edit.hidden = !sel;
+    document.querySelector(".checklist-row.selected")?.classList.remove("selected");
+    if (sel) {
+      edit.href = "#requirement-" + sel.key;
+      edit.textContent = "Edit " + sel.title;
+      document.getElementById("requirement-" + sel.key)?.classList.add("selected");
+      document.dispatchEvent(new Event("permitpal:selection"));
+    }
+    view.zTo = sel ? 2.6 : 1;
+    view.tx = sel?.g.position.x || 0;
+    view.tz = sel?.g.position.z || 0;
+    if (!sel) view.azTo = 0.78;
+    demoStart = sel && !sel.rating && !still.matches ? Infinity : null;
+    requestDraw();
+  }
+
+  function reset() {
+    history.replaceState(null, "", location.pathname + location.search);
+    selectSkill("");
+  }
+  home.addEventListener("click", reset);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sel) reset();
+  });
+  window.addEventListener("hashchange", () => selectSkill(skillKey()));
+  document.addEventListener("permitpal:replay", () => selectSkill(skillKey()));
+  function choose(key) {
+    const hash = "#requirement-" + key;
+    if (innerWidth < 900) {
+      history.replaceState(null, "", hash);
+      selectSkill(key);
+    } else {
+      if (location.hash !== hash) location.hash = hash;
+      else selectSkill(key);
+      document.getElementById(hash.slice(1))?.scrollIntoView();
+    }
+  }
+
+  cv.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    down = { x: e.clientX, y: e.clientY, az: view.azTo, moved: 0 };
+    cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!e.isPrimary) return;
+    if (!down) {
+      cv.classList.toggle("car", !!hit(e));
+      return;
+    }
+    const dx = e.clientX - down.x,
+      dy = e.clientY - down.y;
+    down.moved = Math.max(down.moved, Math.hypot(dx, dy));
+    if (down.moved > 6 && Math.abs(dx) > Math.abs(dy)) {
+      view.azTo = down.az - dx * 0.006;
+      requestDraw();
+    }
+  });
+  cv.addEventListener("pointerup", (e) => {
+    if (!e.isPrimary || !down) return;
+    if (down.moved <= 6 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6) {
+      const car = hit(e);
+      if (car) choose(car.key);
+    }
+    down = null;
+  });
+  cv.addEventListener("pointercancel", () => (down = null));
+  cv.addEventListener(
+    "wheel",
+    (e) => {
+      if (innerWidth < 900) return;
+      e.preventDefault();
+      view.zTo = Math.min(4, Math.max(0.8, view.zTo * Math.exp(-e.deltaY * 0.0012)));
+      requestDraw();
+    },
+    { passive: false },
+  );
+  const ray = new THREE.Raycaster();
+  function hit(e) {
+    const r = cv.getBoundingClientRect();
+    ray.setFromCamera(
+      { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: 1 - ((e.clientY - r.top) / r.height) * 2 },
+      cam,
+    );
+    return ray.intersectObjects(picks)[0]?.object.userData;
+  }
+  // Name tags over the test centre, the practice list and the chosen car.
+  const tags = new Map();
+  function tag(id, text, cls = "") {
+    let t = tags.get(id);
+    if (!t) {
+      t = document.createElement("div");
+      document.getElementById("tags").append(t);
+      tags.set(id, t);
+    }
+    t.className = "tag " + cls;
+    if (t.textContent !== text) {
+      t.textContent = text;
+      t.w = 0;
+    }
+    return t;
+  }
+  const p3 = new V3();
+  let focusKeys = [];
+  function put(t, x, y, z) {
+    p3.set(x, y, z).project(cam);
+    t.w ||= t.offsetWidth;
+    const px = Math.min(W - t.w - 8, Math.max(8, ((p3.x + 1) / 2) * W - t.w / 2));
+    t.style.transform = `translate(${px}px,${((1 - p3.y) / 2) * H - 40}px)`;
+  }
+  function placeTags() {
+    put(tags.get("test"), 0, 7.4, 1);
+    for (const o of cars) {
+      const show = o === sel || (!sel && W >= 600 && focusKeys.includes(o.key)),
+        t = tags.get(o.key);
+      if (!show) {
+        if (t) t.hidden = true;
+        continue;
+      }
+      const n = tag(o.key, o.title, o === sel ? "hot" : "");
+      n.hidden = false;
+      if (o === sel) o.c.g.getWorldPosition(o.at);
+      else o.at.copy(o.g.position);
+      put(n, o.at.x, 3.6 + (o.onHill ? 2 : 0), o.at.z);
+    }
+  }
+
+  function moveCamera(k) {
+    const ease = still.matches ? 1 : k * 0.8;
+    view.x += (view.tx - view.x) * ease;
+    view.z += (view.tz - view.z) * ease;
+    view.zoom += (view.zTo - view.zoom) * ease;
+    view.az += (view.azTo - view.az) * k;
+    if (still.matches || sel?.rating) demoStart = null;
+    if (
+      demoStart === Infinity &&
+      Math.hypot(view.tx - view.x, view.tz - view.z) < 0.7 &&
+      Math.abs(view.zTo - view.zoom) < 0.06
+    )
+      demoStart = clock;
+    if (demoStart !== null && clock - demoStart >= sel.T) demoStart = null;
+    const demo = Number.isFinite(demoStart) ? sel.key : "";
+    if (stage.dataset.demo !== demo) stage.dataset.demo = demo;
+  }
   let frame = 0;
   function requestDraw() {
     if (!frame && !failed) frame = requestAnimationFrame(render);
@@ -964,8 +1125,10 @@ function start(THREE) {
         clock += dt;
         requestDraw();
       }
+      moveCamera(k);
       cars.forEach((o) => drive(o, clock));
       frameCam();
+      placeTags();
       gl.render(scene, cam);
       if (!stage.dataset.ready) {
         cv.hidden = false;
@@ -976,6 +1139,7 @@ function start(THREE) {
     }
   }
   sync();
+  selectSkill(skillKey());
   new ResizeObserver(size).observe(stage);
   size();
 }

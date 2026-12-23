@@ -270,6 +270,13 @@
 		window.addEventListener("hashchange", followHash);
 		document.addEventListener("permitpal:selection", followHash);
 		followHash();
+		// Scroll restoration can reset the nested panel after fragment navigation.
+		const initialHash = location.hash;
+		window.addEventListener("pageshow", () => {
+			if (initialHash.startsWith("#requirement-") && location.hash === initialHash) {
+				document.getElementById(initialHash.slice(1))?.scrollIntoView();
+			}
+		}, { once: true });
 	}
 	// Saves replace the readiness card. Reveal the skill before the browser follows its link.
 	document.addEventListener("click", function (event) {

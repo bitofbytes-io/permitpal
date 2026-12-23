@@ -986,3 +986,20 @@ footer { padding: 20px 0 30px; color: var(--muted); border-top: 1px solid var(--
 .town:not(.fold-skills) .skill-title h3 { display: block; }
 
 #town canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+#town canvas.car { cursor: pointer; }
+#town[data-ready=true][data-selected]:not([data-selected=""]) #town-head { opacity: 0; }
+#town:not([data-ready=true]) #tags { display: none; }
+.town-tools { position: fixed; bottom: 24px; left: 32px; display: flex; gap: 8px; flex-wrap: wrap; }
+.town-tools > * { min-height: 44px; padding: 3px 16px 0; border-radius: 22px; background: var(--surface); display: flex; align-items: center; gap: 8px; font-weight: 700; }
+#tags { pointer-events: none; }
+.tag { position: absolute; left: 0; top: 0; background: #2b2047; color: white; font: 700 14px/1 var(--sans); padding: 8px 10px 6px; border-radius: 7px; white-space: nowrap; will-change: transform; }
+.tag::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 12px; height: 12px; margin-left: -6px; background: inherit; transform: rotate(45deg); z-index: -1; }
+.tag.test { background: #0a6b41; border: 2px solid white; box-shadow: 0 0 0 2px #0a6b41; }
+.tag.hot { background: var(--town-main); }
+@media (min-width: 900px) { #edit-skill { display: none; } }
+@media (width < 900px) {
+  .town-tools { position: relative; inset: auto; margin: 0 16px 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #town-head { transition: opacity .4s; }
+}
