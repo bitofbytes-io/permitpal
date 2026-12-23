@@ -1,7 +1,9 @@
 package model
 
 import (
+	"slices"
 	"testing"
+	"time"
 )
 
 func TestRecordedWeeklyCreditAndCorrections(t *testing.T) {
@@ -56,4 +58,35 @@ func TestRecordedTotalsBeyondRequirementsCanEarnLaterWeekCredit(t *testing.T) {
 	if c := CreditHours(p); c.TotalHours != 61 || c.NightHours != 11 {
 		t.Fatalf("goals remain unreachable: %+v", c)
 	}
+}
+
+func TestCreditTimeline(t *testing.T) {
+	p := Profile{TotalHours: 2.5, NightHours: 0.5}
+	check := func(want ...CreditSpan) {
+		t.Helper()
+		c := CreditHours(p)
+		var total, night int
+		for _, s := range c.Timeline {
+			total += s.Tenths
+			if s.Night {
+				night += s.Tenths
+			}
+		}
+		if total != hourTenths(c.TotalHours) || night != hourTenths(c.NightHours) || !slices.Equal(c.Timeline, want) {
+			t.Fatalf("credit %+v, want spans %+v", c, want)
+		}
+	}
+	d, n := CreditSpan{Tenths: 20}, CreditSpan{Night: true, Tenths: 5}
+	check(d, n)
+	mon := dateOn("2026-01-05")
+	tue, next := mon.AddDate(0, 0, 1), mon.AddDate(0, 0, 7)
+	p = saveHours(p, 13.5, 1.5, mon)
+	p = saveHours(p, 15.5, 3.5, tue)
+	check(d, n, CreditSpan{mon, false, 70}, CreditSpan{mon, true, 10}, CreditSpan{tue, true, 20})
+	p = saveHours(p, 11.5, 2.5, next)
+	check(d, n, CreditSpan{mon, false, 70}, CreditSpan{mon, true, 10}, CreditSpan{tue, true, 10})
+	p = saveHours(p, 11.5, 4.5, next)
+	check(d, n, CreditSpan{mon, false, 50}, CreditSpan{mon, true, 10}, CreditSpan{tue, true, 10}, CreditSpan{next, true, 20})
+	p = saveHours(p, 0, 0, time.Date(2026, 1, 13, 0, 0, 0, 0, time.UTC))
+	check()
 }

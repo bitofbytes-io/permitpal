@@ -14,7 +14,17 @@ type WeeklyHours struct {
 	TotalHours, NightHours float64
 	RawTotal, RawNight     float64
 }
+
+// CreditSpan is the credited part of one journal increment. A zero
+// RecordedOn identifies an undated opening balance.
+type CreditSpan struct {
+	RecordedOn time.Time
+	Night      bool
+	Tenths     int
+}
+
 type HourCredit struct {
+	Timeline                   []CreditSpan
 	TotalHours, NightHours     float64
 	UndatedTotal, UndatedNight float64
 	Weeks                      []WeeklyHours
@@ -88,9 +98,28 @@ func CreditHours(profile Profile) HourCredit {
 	for date, lot := range weeks {
 		total := min(WeeklyHourCap*10, lot.day+lot.night)
 		night := min(total, lot.night)
+		// Reserve night credit first, then spend each budget in journal order.
+		weeks[date] = hourLot{day: total - night, night: night}
 		totalTenths += total
 		nightTenths += night
 		credit.Weeks = append(credit.Weeks, WeeklyHours{date, float64(total) / 10, float64(night) / 10, float64(lot.day+lot.night) / 10, float64(lot.night) / 10})
+	}
+	for _, lot := range lots {
+		if !lot.date.IsZero() {
+			week := isoWeekStart(lot.date)
+			left := weeks[week]
+			lot.day = min(lot.day, left.day)
+			lot.night = min(lot.night, left.night)
+			left.day -= lot.day
+			left.night -= lot.night
+			weeks[week] = left
+		}
+		if lot.day > 0 {
+			credit.Timeline = append(credit.Timeline, CreditSpan{RecordedOn: lot.date, Tenths: lot.day})
+		}
+		if lot.night > 0 {
+			credit.Timeline = append(credit.Timeline, CreditSpan{RecordedOn: lot.date, Night: true, Tenths: lot.night})
+		}
 	}
 	credit.TotalHours, credit.NightHours = float64(totalTenths)/10, float64(nightTenths)/10
 	sort.Slice(credit.Weeks, func(i, j int) bool { return credit.Weeks[i].Starts.Before(credit.Weeks[j].Starts) })
