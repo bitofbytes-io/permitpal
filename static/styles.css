@@ -954,10 +954,10 @@ footer { padding: 20px 0 30px; color: var(--muted); border-top: 1px solid var(--
 .town .checklist-toolbar .is-selected { color: var(--surface); }
 .town .checklist-row { grid-template-columns: repeat(6,minmax(0,1fr)); padding: 0; gap: 0 8px; }
 .town .checklist-row:is(:target,.selected) { box-shadow: none; }
-.town .checklist-row:is(:target,.selected,.expanded), .town:not(.fold-skills) .checklist-row { background: var(--soft); border-radius: 16px; padding: 4px 14px 14px; margin: 8px 0; row-gap: 8px; }
+.town .checklist-row:is(:target,.selected,[data-expanded]), .town:not(.fold-skills) .checklist-row { background: var(--soft); border-radius: 16px; padding: 4px 14px 14px; margin: 8px 0; row-gap: 8px; }
 .town .checklist-row > * { grid-column: 1 / -1; grid-row: auto; margin: 0; padding: 0; }
 .town .checklist-row :is(h3,.row-number), .retry .skill-link { display: none; }
-.fold-skills .checklist-row:not(.expanded,:target) > :not(.skill-link,.form-error) { display: none; }
+.fold-skills .checklist-row:not([data-expanded],:target) > :not(.skill-link,.form-error) { display: none; }
 .town .checklist-row .status-cell { grid-column: span 2; background: var(--surface); color: var(--ink); font-weight: 700; }
 .town .status-cell:has(:checked) { box-shadow: inset 0 0 0 2px var(--ink); }
 .town .status-cell--bad:has(:checked) { background: #d42c18; color: white; }

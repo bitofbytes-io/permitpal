@@ -2,8 +2,8 @@ package ui
 
 import (
 	"fmt"
+
 	"github.com/drywaters/permitpal/internal/model"
-	"strings"
 )
 
 templ TownState(d model.Dashboard, outOfBand bool) {
@@ -32,7 +32,7 @@ templ townHeadline(d model.Dashboard, swap bool) {
 			}
 		</h1>
 		<p>
-			{ compactHours(d.HourCredit.TotalHours) } credited hours, { compactHours(d.HourCredit.NightHours) } of 10 at night. { strings.TrimSuffix(masteredCount(d.Requirements), " mastered") } skills mastered.
+			{ compactHours(d.HourCredit.TotalHours) } credited hours, { compactHours(d.HourCredit.NightHours) } of 10 at night. { masteredCount(d.Requirements) } skills mastered.
 			if allUnrated(d.Requirements) {
 				<span class="town-hint">Tap a car to see its maneuver.</span>
 			}
@@ -44,9 +44,10 @@ templ skillSummary(req model.Requirement) {
 	<i aria-hidden="true" class={ "car-icon car-" + string(req.Rating) }></i>
 	{ req.Title }
 	<span>
-		{ ratingText(req.Rating) }
 		if req.RatedOn != nil {
-			{ ", " + req.RatedOn.Format("Jan 2") }
+			{ ratingText(req.Rating) + ", " + req.RatedOn.Format("Jan 2") }
+		} else {
+			{ ratingText(req.Rating) }
 		}
 	</span>
 }

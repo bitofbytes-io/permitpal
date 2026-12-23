@@ -148,22 +148,5 @@ func masteredCount(requirements []model.Requirement) string {
 			count++
 		}
 	}
-	return fmt.Sprintf("%d of %d mastered", count, len(requirements))
-}
-
-func dialAngle(fraction float64) float64 { return 141 + 258*fraction }
-
-func dialRotation(fraction float64) string {
-	return fmt.Sprintf("rotate(%.3f 172 163)", dialAngle(fraction))
-}
-
-func tickPath(i int) string {
-	switch {
-	case i%20 == 0:
-		return "M316 163H293"
-	case i%5 == 0:
-		return "M316 163H301"
-	default:
-		return "M316 163H306"
-	}
+	return fmt.Sprintf("%d of %d", count, len(requirements))
 }

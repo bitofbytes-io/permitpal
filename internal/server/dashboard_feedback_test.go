@@ -28,6 +28,8 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 	}{
 		{name: "save-feedback", check: checkSavedFeedback},
 		{name: "instruments", check: checkDrive},
+		{name: "town", check: checkUnrated},
+		{name: "fallback", check: checkDrive},
 		{name: "cumulative-limit", setup: seedLastWeekHours, check: checkCumulativeHours},
 	}
 	for _, backend := range []string{"memory", "postgres"} {
@@ -126,5 +128,17 @@ func checkDrive(t *testing.T, tracker model.Tracker) {
 	p := tracker.Profile
 	if p.TotalHours != 2 || p.NightHours != 1 || len(p.HourEntries) != 2 {
 		t.Fatalf("expected two quick entries, got %+v", p)
+	}
+}
+
+func checkUnrated(t *testing.T, tracker model.Tracker) {
+	t.Helper()
+	for _, skill := range tracker.Requirements {
+		if skill.Rating != model.RatingNotRated {
+			t.Fatalf("demonstration rated %s", skill.Key)
+		}
+	}
+	if len(tracker.Profile.HourEntries) > 0 {
+		t.Fatal("demonstration recorded a drive")
 	}
 }

@@ -829,7 +829,7 @@ function start(THREE) {
       const weave = parked ? 0 : wob;
       z += weave * (Math.sin(t * 3.1) * 0.34 + Math.sin(t * 7.3) * 0.12);
       a += weave * Math.cos(t * 3.1) * 9;
-      if (o.key === "start-on-grade" && wob)
+      if (o.key === "start-on-grade" && wob === 1)
         x -= wob * 2.2 * Math.max(0, Math.sin(Math.min(1, t / 2.6) * Math.PI));
       if (weave === 1 && t < o.T - 1) x += Math.max(-0.4, Math.sin(t * 5) * 0.28);
     }
@@ -984,7 +984,7 @@ function start(THREE) {
     demoStart = null;
   const home = document.getElementById("whole-town");
   const edit = document.getElementById("edit-skill");
-  const skillKey = () => (location.hash.startsWith("#requirement-") ? location.hash.slice(13) : "");
+  const skillKey = () => location.hash.match(/^#requirement-(.+)$/)?.[1] || "";
   function selectSkill(key) {
     sel = cars.find((o) => o.key === key) || null;
     for (const o of cars) {
@@ -1087,7 +1087,8 @@ function start(THREE) {
       document.getElementById("tags").append(t);
       tags.set(id, t);
     }
-    t.className = "tag " + cls;
+    const name = "tag " + cls;
+    if (t.className !== name) t.className = name;
     if (t.textContent !== text) {
       t.textContent = text;
       t.w = 0;
@@ -1096,13 +1097,24 @@ function start(THREE) {
   }
   const p3 = new V3();
   let focusKeys = [];
+  // On a narrow stage or a rotated board two labels may share a corner.
+  // Leave a gap for the pointer and keep the road-test label anchored.
+  const placed = [];
   function put(t, x, y, z) {
     p3.set(x, y, z).project(cam);
     t.w ||= t.offsetWidth;
     const px = Math.min(W - t.w - 8, Math.max(8, ((p3.x + 1) / 2) * W - t.w / 2));
-    t.style.transform = `translate(${px}px,${((1 - p3.y) / 2) * H - 40}px)`;
+    let py = ((1 - p3.y) / 2) * H - 40;
+    for (let i = 0; i < placed.length; i++) {
+      const overlap = placed.find((b) => Math.abs(py - b.y) < 38 && px < b.right + 6 && px + t.w > b.left - 6);
+      if (!overlap) break;
+      py = overlap.y - 38;
+    }
+    placed.push({ left: px, right: px + t.w, y: py });
+    t.style.transform = `translate(${px}px,${py}px)`;
   }
   function placeTags() {
+    placed.length = 0;
     put(tags.get("test"), 0, 7.4, 1);
     for (const o of cars) {
       const show = o === sel || (!sel && W >= 600 && focusKeys.includes(o.key)),

@@ -241,13 +241,14 @@
 	});
 	// Opening a skill never discards another row's draft. Remember expanded
 	// rows across htmx replacements independently from the selected car.
+	// data-expanded survives htmx restoring the server's class list at settle.
 	const expanded = new Set();
 	function reveal(id) {
 		const row = document.getElementById(id);
 		if (!row?.matches(".checklist-row")) return;
 		if (row.hidden) apply("sheet");
 		expanded.add(id);
-		row.classList.add("expanded");
+		row.setAttribute("data-expanded", "");
 		row.querySelector(".skill-link")?.setAttribute("aria-expanded", "true");
 	}
 	function followHash() {
@@ -285,7 +286,7 @@
 		}
 		const link = event.target.closest('a[href^="#requirement-"]');
 		if (link) {
-			if (!link.closest(".checklist-row")) apply("sheet");
+			apply("sheet");
 			reveal(link.hash.slice(1));
 		}
 	});
@@ -300,7 +301,7 @@
 		}
 		for (const id of expanded) {
 			const row = document.getElementById(id);
-			row?.classList.add("expanded");
+			row?.setAttribute("data-expanded", "");
 			row?.querySelector(".skill-link")?.setAttribute("aria-expanded", "true");
 		}
 		var selected = document.querySelector("[data-checklist-view].is-selected");

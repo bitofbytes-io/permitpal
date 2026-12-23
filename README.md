@@ -4,9 +4,15 @@ PermitPal is a self-hosted Go dashboard for tracking progress toward the North C
 
 ## Dashboard
 
-**Today** shows recorded hours on the Total and Night gauges. Use the half-hour controls to add daytime and night driving. Night driving increases both totals. Quick entry starts with one daytime hour selected and resets to zero after adding a drive. If you adjust the quick entry and then save totals or dates in place, your pending drive stays editable. The orange marker previews the addition. The white needle and readout animate when the server confirms the save, or update immediately with reduced motion enabled. The needle stops at the goal while the number keeps counting. Hours left use weekly credit.
+Each of the 60 houses represents one credited hour. A partial house shows part of an hour. Blue houses include at least half an hour of night driving. Each of the ten street lamps represents a credited night hour. The DMV sign counts down to the booked road test.
 
-Use **Hours** to correct cumulative totals, enter tenths of an hour, edit dates or review the weekly chart. Without JavaScript, both gauges show their saved values and the full editor remains available. **Skills** includes practice suggestions and the checklist. **Road test** shows appointment warnings and outstanding requirements. The account menu includes logout.
+**Today** starts with one daytime hour selected. Adjust day and night in half-hour steps. The week bar and translucent houses preview the drive up to the remaining weekly credit. A successful save fills the houses and clears the entry. A failed save keeps the draft. Save any outstanding edits to totals and dates first. An adjusted quick entry survives that save.
+
+**Hours** shows recorded totals and weekly credit. Use it to correct totals, enter tenths of an hour, update dates and review milestones. **Road test** shows appointment warnings and outstanding requirements. The account menu includes logout.
+
+**Skills** has one car per maneuver. A white car waits until selected, then demonstrates the maneuver once. Red, amber and teal cars repeat the maneuver at the saved Bad, Fair and Good ratings. Choose a car or a checklist row to zoom in. On a phone, tap the car and then its Edit link to reach the form. Save the rating, date and notes together. Escape or Whole town returns to the overview. Drag sideways to rotate and use the wheel on desktop to zoom.
+
+The sky follows the device theme until you choose day or night. A drive with more night than day hours switches to night for the visit, and the reverse switches to day. Reduced motion keeps the cars still and applies updates immediately. The panel works without WebGL. With JavaScript disabled, enter drive amounts in the text fields and use the expanded checklist.
 
 Quick entry posts to `/save/drive` with the displayed starting totals and the length of the hour journal. The store checks both under the same lock as the update. If a drive or correction has been saved in the meantime, reload to review it before adding time. A quick add preserves the saved dates. Older replicas return 404 for this route during rollout.
 
@@ -88,7 +94,7 @@ Usernames must match `^[a-z0-9][a-z0-9_-]{0,31}$`; login trims whitespace and ig
 
 ## Milestone badges
 
-The progress panel shows a badge at 10, 30, 45 and 60 total hours and when night hours reach 10, each dated by the hour entry that crossed the line. Badges follow the recorded cumulative totals shown in the hour gauges, before the weekly credit cap. A correction that drops the totals back below a line removes that badge, and the save that crosses it again gives it the new date. Hours that were already saved before entry dates existed show "Before dates were recorded" instead of a date. Like all entry dates, these are save dates, not actual drive dates.
+The progress panel shows a badge at 10, 30, 45 and 60 total hours and when night hours reach 10, each dated by the hour entry that crossed the line. Badges follow the recorded cumulative totals in Hours, before the weekly credit cap. A correction that drops the totals back below a line removes that badge, and the save that crosses it again gives it the new date. Hours that were already saved before entry dates existed show "Before dates were recorded" instead of a date. Like all entry dates, these are save dates, not actual drive dates.
 
 With htmx loaded, the save that crosses a milestone also shows a one-time banner. It is part of that save's response only and is not stored, so reloading the page or making another save clears it. Badges are computed from the existing hour journal: there is no migration and no configuration.
 
@@ -98,7 +104,7 @@ With htmx loaded, the save that crosses a milestone also shows a one-time banner
 
 ## Install to the home screen
 
-The header and browser tab share the road mark in `static/icons/favicon.svg`. After editing it, run `node test-support/browser/render-icons.cjs` with the browser test dependencies installed to refresh the multi-size ICO, Safari pinned tab, PNG logo and home-screen icons.
+The sign-in page and browser tab share the road mark in `static/icons/favicon.svg`. After editing it, run `node test-support/browser/render-icons.cjs` with the browser test dependencies installed to refresh the multi-size ICO, Safari pinned tab, PNG logo and home-screen icons.
 
 Every page links a web app manifest (`static/site.webmanifest`), a theme color, and an `apple-touch-icon`, so Chrome offers to install PermitPal and iOS Safari uses the icon for "Add to Home Screen". The manifest and its 192, 512, and maskable 512 icons (`static/icons/`) are static files served by the existing `/static/` handler with no login, because browsers fetch the manifest without credentials. The `.webmanifest` extension is registered as `application/manifest+json` in the binary. No configuration is needed. Installation needs HTTPS, which production already uses; `http://localhost` also qualifies in development.
 
@@ -193,9 +199,9 @@ make build
 
 `make lint` regenerates templ output and runs golangci-lint (which also reports unformatted Go files through its `gofmt` formatter, without rewriting them) with the checks in `.golangci.yml` (staticcheck, errcheck, gosec, govet, errorlint, bodyclose, ineffassign, unused, gofmt), which is the single `go vet` path in CI. golangci-lint runs through `go run` at the version pinned as `GOLANGCI_LINT_VERSION` in the `Makefile`, so no global installation is needed and Renovate tracks that pin. Suppress a finding only with a `//nolint:gosec // reason` comment that explains why it is safe. Fix formatting in Go source files with `gofmt -w`.
 
-`make check-js` runs `node --check` over `static/*.js`, so a syntax error in the dashboard script fails CI; it needs only Node, which is preinstalled on the CI runner. The deferred `static/dashboard.js` installs the save queue before loading the bundled htmx script. The deferred `static/instruments.js` handles quick entry and animates the server-rendered gauges. Keep server-provided values in `data-` attributes.
+`make check-js` runs `node --check` over `static/*.js`, so a syntax error in the dashboard script fails CI; it needs only Node, which is preinstalled on the CI runner. The deferred `static/dashboard.js` installs the save queue before loading the bundled htmx script. The deferred `static/town-panel.js` handles quick entry and the sky preference. The optional `static/town.js` reads server-rendered `data-town` JSON at startup and after htmx settles. It loads Three.js 0.160.0 from `static/vendor/`, alongside its MIT license. The old `instruments.js` and gauge styles remain available for one release so pages from older replicas can load them during deployment.
 
-CI runs three dashboard scenarios (`save-feedback`, `cumulative-limit` and `instruments`) in Chromium against memory and Postgres. To run all six subtests locally with Node 24–26, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database, then run from the repository root:
+CI runs five dashboard scenarios (`save-feedback`, `cumulative-limit`, `instruments`, `town` and `fallback`) in Chromium against memory and Postgres. To run all ten subtests locally with Node 24–26, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database, then run from the repository root:
 
 ```bash
 make templ
