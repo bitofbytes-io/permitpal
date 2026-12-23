@@ -59,7 +59,7 @@
 		var rowSaved = form.querySelector(".row-save-feedback");
 		if (rowSaved) {
 			var ok = document.createElement("span");
-			ok.textContent = "OK";
+			ok.textContent = form.querySelector(".skill-link") ? "Save skill" : "OK";
 			rowSaved.replaceWith(ok);
 		}
 	}
@@ -239,13 +239,47 @@
 			apply(button.getAttribute("data-checklist-view"));
 		});
 	});
+	// Opening a skill never discards another row's draft. Remember expanded
+	// rows across htmx replacements independently from the selected car.
+	const expanded = new Set();
+	function reveal(id) {
+		const row = document.getElementById(id);
+		if (!row?.matches(".checklist-row")) return;
+		if (row.hidden) apply("sheet");
+		expanded.add(id);
+		row.classList.add("expanded");
+		row.querySelector(".skill-link")?.setAttribute("aria-expanded", "true");
+	}
+	function followHash() {
+		reveal(location.hash.slice(1));
+	}
+	if (table.querySelector(".skill-link")) {
+		document.documentElement.classList.add("fold-skills");
+		for (const link of table.querySelectorAll(".skill-link")) link.setAttribute("aria-expanded", "false");
+		table.addEventListener("click", event => {
+			const link = event.target.closest(".skill-link");
+			if (!link) return;
+			const row = link.closest(".checklist-row");
+			reveal(row.id);
+			if (location.hash === "#" + row.id) {
+				document.dispatchEvent(new Event("permitpal:replay"));
+			} else {
+				location.hash = row.id;
+			}
+		});
+		window.addEventListener("hashchange", followHash);
+		document.addEventListener("permitpal:selection", followHash);
+		followHash();
+	}
 	// Saves replace the readiness card. Reveal the skill before the browser follows its link.
 	document.addEventListener("click", function (event) {
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
 			return;
 		}
-		if (event.target.closest('a[href^="#requirement-"]')) {
-			apply("sheet");
+		const link = event.target.closest('a[href^="#requirement-"]');
+		if (link) {
+			if (!link.closest(".checklist-row")) apply("sheet");
+			reveal(link.hash.slice(1));
 		}
 	});
 	document.addEventListener("htmx:afterSwap", function (event) {
@@ -257,6 +291,11 @@
 		if (!inChecklist && !fromRow) {
 			return;
 		}
+		for (const id of expanded) {
+			const row = document.getElementById(id);
+			row?.classList.add("expanded");
+			row?.querySelector(".skill-link")?.setAttribute("aria-expanded", "true");
+		}
 		var selected = document.querySelector("[data-checklist-view].is-selected");
 		if (selected) {
 			apply(selected.getAttribute("data-checklist-view"));
@@ -266,27 +305,32 @@
 
 // Keep links usable as ordinary bookmarks, including without JavaScript.
 (function () {
-	const menu = document.querySelector(".account");
+	const panel = document.getElementById("panel");
 	const links = document.querySelectorAll(".top nav a");
-	if (!menu || !links.length) return;
+	if (!links.length) return;
 	document.addEventListener("click", event => {
+		const menu = document.querySelector(".account");
+		if (!menu) return;
 		if (!menu.contains(event.target) || event.target.closest("a")) menu.open = false;
 	});
 	document.addEventListener("keydown", event => {
-		if (event.key === "Escape" && menu.open) {
+		const menu = document.querySelector(".account");
+		if (event.key === "Escape" && menu?.open) {
 			menu.open = false;
 			menu.querySelector("summary").focus();
 		}
 	});
 
 	function updateLocation() {
-		const offset = document.querySelector(".top").offsetHeight + 60;
+		const wide = panel && window.innerWidth >= 900;
+		const offset = document.querySelector(".top").getBoundingClientRect().bottom + 60;
 		let current = links[0];
 		for (const link of links) {
 			const section = document.querySelector(link.hash);
 			if (section && section.getBoundingClientRect().top <= offset) current = link;
 		}
-		if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+		const scroller = wide ? panel : document.scrollingElement;
+		if (scroller.clientHeight + scroller.scrollTop >= scroller.scrollHeight - 2) {
 			current = links[links.length - 1];
 		}
 		for (const link of links) {
@@ -294,6 +338,7 @@
 			else link.removeAttribute("aria-current");
 		}
 	}
+	panel?.addEventListener("scroll", updateLocation, { passive: true });
 	window.addEventListener("scroll", updateLocation, { passive: true });
 	window.addEventListener("resize", updateLocation);
 	document.addEventListener("htmx:afterSettle", updateLocation);

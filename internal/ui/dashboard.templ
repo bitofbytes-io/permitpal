@@ -15,48 +15,38 @@ templ arrow() {
 
 templ DashboardPage(dashboard model.Dashboard) {
 	<!DOCTYPE html>
-	<html lang="en">
+	<html lang="en" class="town">
 		@pageHead("PermitPal Dashboard") {
 			<script src="/static/dashboard.js" defer></script>
-			<script src="/static/instruments.js" defer></script>
+			<script src="/static/town-panel.js" defer></script>
+			<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@500;700;900&amp;display=swap"/>
 		}
-		<body>
-			<header class="top">
-				<div class="shell">
-					<a href="#today" aria-label="PermitPal home">@brand()</a>
+		<body class="town-page">
+			@TownState(dashboard, false)
+			<div id="town">
+				<canvas aria-hidden="true" hidden></canvas>
+				<div id="tags" aria-hidden="true"></div>
+				@townHeadline(dashboard, false)
+			</div>
+			<div class="town-tools"></div>
+			<main id="panel">
+				<header class="top">
 					<nav aria-label="Main">
 						<a href="#today" aria-current="location">Today</a>
 						<a href="#hours">Hours</a>
 						<a href="#skills">Skills</a>
 						<a href="#road-test">Road test</a>
 					</nav>
-					<details class="account">
-						<summary aria-label={ "Account for " + dashboard.Driver.DisplayName }>
-							<span class="avatar" aria-hidden="true">{ initial(dashboard.Driver.DisplayName) }</span>
-							<span class="driver">{ dashboard.Driver.DisplayName }</span>
-							<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
-						</summary>
-						<div class="account-menu">
-							<p>Welcome back, { dashboard.Driver.DisplayName }!</p>
-							<a href="#progress-form">Edit totals and dates</a>
-							<form method="post" action="/logout">
-								<button type="submit">Logout</button>
-							</form>
-						</div>
-					</details>
-				</div>
-			</header>
-			<main class="shell">
-				@TownState(dashboard, false)
+				</header>
 				@ProgressPanel(dashboard, "")
 				<section id="skills" class="chapter" aria-labelledby="checklist-heading">
-					@PracticeFocus(dashboard, false)
 					@ChecklistSheet(dashboard)
 				</section>
 				<section id="road-test" class="chapter" aria-label="Road test">
 					<div class="section-heading">
 						<h2>Road test</h2>
-						<a href="#road_test_date">Edit dates
+						<a href="#road_test_date">
+							Edit dates
 							@arrow()
 						</a>
 					</div>
@@ -66,7 +56,6 @@ templ DashboardPage(dashboard model.Dashboard) {
 					</div>
 				</section>
 			</main>
-			<footer class="shell">Keep practicing. You’ve got this!</footer>
 		</body>
 	</html>
 }

@@ -1,11 +1,52 @@
 package ui
 
-import "github.com/drywaters/permitpal/internal/model"
+import (
+	"fmt"
+	"github.com/drywaters/permitpal/internal/model"
+	"strings"
+)
 
 templ TownState(d model.Dashboard, outOfBand bool) {
-	<div id="town-state" hidden data-town={ templ.JSONString(townData(d)) }
+	<div
+		id="town-state"
+		hidden
+		data-town={ templ.JSONString(townData(d)) }
 		if outOfBand {
 			hx-swap-oob="outerHTML"
 		}
 	></div>
+}
+
+templ townHeadline(d model.Dashboard, swap bool) {
+	<header
+		id="town-head"
+		if swap {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		<h1>
+			if d.HourCredit.TotalHours >= model.TotalHoursRequired {
+				All sixty houses are up
+			} else {
+				{ fmt.Sprint(int(d.HourCredit.TotalHours)) } of 60 houses built
+			}
+		</h1>
+		<p>
+			{ compactHours(d.HourCredit.TotalHours) } credited hours, { compactHours(d.HourCredit.NightHours) } of 10 at night. { strings.TrimSuffix(masteredCount(d.Requirements), " mastered") } skills mastered.
+			if allUnrated(d.Requirements) {
+				<span class="town-hint">Tap a car to see its maneuver.</span>
+			}
+		</p>
+	</header>
+}
+
+templ skillSummary(req model.Requirement) {
+	<i aria-hidden="true" class={ "car-icon car-" + string(req.Rating) }></i>
+	{ req.Title }
+	<span>
+		{ ratingText(req.Rating) }
+		if req.RatedOn != nil {
+			{ ", " + req.RatedOn.Format("Jan 2") }
+		}
+	</span>
 }

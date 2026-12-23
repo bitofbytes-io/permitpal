@@ -24,6 +24,9 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 		hx-disabled-elt={ "#requirement-" + req.Key + " button, #requirement-" + req.Key + " input" }
 	>
 		<input type="hidden" name="form_driver" value={ form.Username }/>
+		<button class="skill-link" type="button">
+			@skillSummary(req)
+		</button>
 		<div class="row-number">{ fmt.Sprintf("%d", req.SortOrder) }</div>
 		<div class="skill-title">
 			<h3>{ req.Title }</h3>
@@ -65,7 +68,7 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 			if savedMessage != "" {
 				<span class="row-save-feedback" role="status">{ savedMessage }</span>
 			} else {
-				<span>OK</span>
+				<span>Save skill</span>
 			}
 		</button>
 		<p class="form-error" role="alert" hidden></p>
@@ -74,6 +77,7 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 
 templ RequirementUpdate(req model.Requirement, dashboard model.Dashboard) {
 	@TownState(dashboard, true)
+	@townHeadline(dashboard, true)
 	@RequirementRow(req, "Saved", FormState{Username: dashboard.Driver.Username})
 	@PracticeFocus(dashboard, true)
 	@practiceSummary(dashboard, true)

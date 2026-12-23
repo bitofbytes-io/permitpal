@@ -27,7 +27,7 @@ templ dial(night bool, name string, value, goal, left, other, otherGoal float64)
 	if night {
 		{{ divisions = 5 }}
 	}
-	{{ fraction := min(1.0, value / goal) }}
+	{{ fraction := min(1.0, value/goal) }}
 	<div class="instrument" data-mode={ name } data-hours={ model.FormatHours(value) } data-goal={ fmt.Sprint(goal) }>
 		<div class="dial" role="img" aria-label={ model.FormatHours(value) + " " + name + " hours" }>
 			<svg viewBox="0 0 344 274" aria-hidden="true">
@@ -98,7 +98,7 @@ templ stepper(label, name string, night bool) {
 			<button type="button" data-step="-5" aria-label={ "Decrease " + label }>
 				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg>
 			</button>
-			<input type="hidden" name={ name } value="0"/>
+			<input type="text" inputmode="decimal" aria-label={ label + " hours" } name={ name } value="0"/>
 			<b aria-live="polite">0 h</b>
 			<button type="button" data-step="5" aria-label={ "Increase " + label }>
 				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>
@@ -114,16 +114,18 @@ templ quickEntry(d model.Dashboard, savedMessage string) {
 		<input type="hidden" name="base_total" value={ model.FormatHours(d.Profile.TotalHours) }/>
 		<input type="hidden" name="base_night" value={ model.FormatHours(d.Profile.NightHours) }/>
 		<input type="hidden" name="base_entries" value={ strconv.Itoa(len(d.Profile.HourEntries)) }/>
-		<div>
-			<h1>Add driving time</h1>
-			if savedMessage != "" {
-				<p class="save-feedback" role="status">{ savedMessage }</p>
-			}
-			<p class={ "last-entry", templ.KV("stale", d.LastDrive.Stale) }>{ lastEntry(d.LastDrive) }</p>
-		</div>
+		if savedMessage != "" {
+			<p class="save-feedback" role="status">{ savedMessage }</p>
+		}
 		<div class="quick-controls">
 			@stepper("Daytime", "add_day", false)
 			@stepper("Night", "add_night", true)
+		</div>
+		<div>
+			<p class="preview" aria-live="polite">Up to { fmt.Sprint(model.WeeklyHourCap) } hours count each week.</p>
+			<p class="form-error" role="alert" hidden></p>
+			<button type="submit" class="primary"><span>Add hours</span></button>
+			<a class="edit-link" href="#progress-form">Edit current totals</a>
 		</div>
 		<div>
 			<div class="week-usage">
@@ -135,15 +137,7 @@ templ quickEntry(d model.Dashboard, savedMessage string) {
 					<i></i>
 				}
 			</div>
-			<p class="preview" aria-live="polite">Up to { fmt.Sprint(model.WeeklyHourCap) } hours count each week.</p>
-		</div>
-		<div>
-			<p class="form-error" role="alert" hidden></p>
-			<button type="submit" class="primary">
-				<span>Add hours</span>
-				@arrow()
-			</button>
-			<a class="edit-link" href="#progress-form">Edit current totals</a>
+			<p class={ "last-entry", templ.KV("stale", d.LastDrive.Stale) }>{ lastEntry(d.LastDrive) }</p>
 		</div>
 	</form>
 }

@@ -12,14 +12,13 @@ templ PracticeFocus(dashboard model.Dashboard, outOfBand bool) {
 			hx-swap-oob="outerHTML"
 		}
 	>
-		<h2>Practice focus</h2>
+		<h2>Practice next</h2>
 		if len(dashboard.PracticeFocus) > 0 {
 			<ol>
 				for _, req := range dashboard.PracticeFocus {
 					<li>
 						<a href={ "#requirement-" + req.Key }>
-							{ req.Title }
-							@arrow()
+							@skillSummary(req)
 						</a>
 					</li>
 				}
