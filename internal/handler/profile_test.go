@@ -31,7 +31,7 @@ func TestParseHoursAllowsSingleDecimalPlace(t *testing.T) {
 func TestUpdateProfileReturnsProgressSavedFeedback(t *testing.T) {
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	f := newFormFixture(t, "memory", at, time.UTC)
-	body := f.save(t, "/profile", profileForm("12.5", "2.0", "2026-01-15"))
+	body := f.save(t, "/profile", f.profileForm(t, "12.5", "2.0", "2026-01-15"))
 	if !strings.Contains(body, "Progress saved") || !strings.Contains(body, `id="whats-left"`) || !strings.Contains(body, "Oct 15, 2026") {
 		t.Fatalf("want saved feedback and refreshed hold countdown: %s", body)
 	}
@@ -50,7 +50,7 @@ func TestProfileSaveUsesOneServerLocalEntryTimestamp(t *testing.T) {
 	f := newFormFixture(t, "memory", at.UTC(), loc)
 	calls := 0
 	f.handler.now = func() time.Time { calls++; return f.now }
-	form := profileForm("15", "10", "2025-01-01")
+	form := f.profileForm(t, "15", "10", "2025-01-01")
 	form.Set("recorded_on", "2027-01-04")
 	body := f.save(t, "/profile", form)
 	if calls != 1 {
@@ -75,7 +75,7 @@ func TestProfileSaveUsesOneServerLocalEntryTimestamp(t *testing.T) {
 func TestCumulativeHoursCanPassCreditedRequirements(t *testing.T) {
 	at := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
 	f := newFormFixture(t, "memory", at, time.UTC)
-	f.save(t, "/profile", profileForm("1000", "1000", "2025-01-01"))
+	f.save(t, "/profile", f.profileForm(t, "1000", "1000", "2025-01-01"))
 	if profile := f.load(t).Profile; profile.TotalHours != 1000 || profile.NightHours != 1000 || len(profile.HourEntries) != 1 {
 		t.Fatalf("maximum save: %+v", profile)
 	}

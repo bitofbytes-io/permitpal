@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -27,17 +29,20 @@ func TestOverlappingProfileSavesCelebrateOnce(t *testing.T) {
 	forEachBackend(t, func(t *testing.T, backend string) {
 		start := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
 		f := newFormFixture(t, backend, start, time.UTC)
-		f.save(t, "/profile", profileForm("5", "0", "2025-01-01"))
+		f.save(t, "/profile", f.profileForm(t, "5", "0", "2025-01-01"))
 		// Both requests have the exact same save time.
-		bodies := f.concurrentSaves(t, []string{"/profile", "/profile"}, profileForm("10", "0", "2025-01-01"))
-		celebrated := 0
-		for _, body := range bodies {
-			if strings.Contains(body, "milestone-banner") {
-				celebrated++
-			}
+		form := f.profileForm(t, "10", "0", "2025-01-01")
+		results := make(chan *httptest.ResponseRecorder, 2)
+		for range 2 {
+			go func() { results <- f.submit(t, "/profile", form) }()
 		}
-		if celebrated != 1 {
-			t.Fatalf("%d of two overlapping saves celebrated the 10 hour milestone, want 1", celebrated)
+		first, second := <-results, <-results
+		if first.Code != http.StatusOK {
+			first, second = second, first
+		}
+		if !strings.Contains(requireOK(t, first), "milestone-banner") ||
+			second.Code != http.StatusBadRequest || !strings.Contains(second.Body.String(), "hours changed") {
+			t.Fatal("expected one celebration and one stale save rejection")
 		}
 	})
 }
@@ -48,7 +53,7 @@ func TestProfileSaveCelebratesOnlyTheSaveThatCrossesAMilestone(t *testing.T) {
 		f := newFormFixture(t, backend, at, time.UTC)
 		submit := func(total string) string {
 			t.Helper()
-			return f.save(t, "/profile", profileForm(total, "0", "2025-01-01"))
+			return f.save(t, "/profile", f.profileForm(t, total, "0", "2025-01-01"))
 		}
 		if body := submit("5"); strings.Contains(body, "milestone-banner") {
 			t.Fatalf("save below every line celebrated: %s", body)

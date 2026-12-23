@@ -9,11 +9,26 @@ import (
 templ ProgressPanel(dashboard model.Dashboard, savedMessage string) {
 	<section id="progress-panel" class="progress-panel" aria-label="Current progress">
 		<div id="today">
-			<div class="console">
-				@instruments(dashboard)
-				@quickEntry(dashboard, savedMessage)
+			<div class="drive-heading">
+				<h2>Add driving time</h2>
+				<details class="account">
+					<summary aria-label={ "Account for " + dashboard.Driver.DisplayName }>
+						<span class="avatar" aria-hidden="true">{ initial(dashboard.Driver.DisplayName) }</span>
+						<span class="driver">{ dashboard.Driver.DisplayName }</span>
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+					</summary>
+					<div class="account-menu">
+						<p>Welcome back, { dashboard.Driver.DisplayName }!</p>
+						<a href="#progress-form">Edit totals and dates</a>
+						<form method="post" action="/logout">
+							<button type="submit">Logout</button>
+						</form>
+					</div>
+				</details>
 			</div>
+			@quickEntry(dashboard, savedMessage)
 			@MilestoneBanner(dashboard.Celebrations)
+			@PracticeFocus(dashboard, false)
 			<div class="summary-strip">
 				@practiceSummary(dashboard, false)
 				@ReadyEstimateSign(dashboard, false)
@@ -23,13 +38,18 @@ templ ProgressPanel(dashboard model.Dashboard, savedMessage string) {
 		<section class="chapter" id="hours" aria-labelledby="hours-heading">
 			<div class="section-heading">
 				<h2 id="hours-heading">Driving hours</h2>
-				<a href="#today">Add driving time
+				<a href="#today">
+					Add driving time
 					@arrow()
 				</a>
 			</div>
 			<div class="hours-grid">
 				<div>
 					<h3>Current totals and dates</h3>
+					<p class="recorded">
+						<span role="group" aria-label={ model.FormatHours(dashboard.Profile.TotalHours) + " total hours" }>{ driveDuration(dashboard.Profile.TotalHours) } recorded</span>,
+						<span role="group" aria-label={ model.FormatHours(dashboard.Profile.NightHours) + " night hours" }>{ driveDuration(dashboard.Profile.NightHours) } at night</span>
+					</p>
 					@ProgressForm(dashboard.Profile, FormState{Username: dashboard.Driver.Username})
 				</div>
 				<div class="hour-credit" aria-label="Weekly credited hours">
@@ -49,21 +69,18 @@ templ ProgressPanel(dashboard model.Dashboard, savedMessage string) {
 }
 
 templ practiceSummary(d model.Dashboard, outOfBand bool) {
-	<a id="practice-next" href="#skills"
+	<a
+		id="practice-next"
+		href="#skills"
 		if outOfBand {
 			hx-swap-oob="outerHTML"
 		}
 	>
-		<span class="eyebrow">Practice next</span>
+		<span class="eyebrow">All skills</span>
 		<strong>
-			if len(d.PracticeFocus) > 0 {
-				{ d.PracticeFocus[0].Title }
-			} else {
-				All mastered
-			}
+			{ masteredCount(d.Requirements) } mastered
 			@arrow()
 		</strong>
-		<span>{ masteredCount(d.Requirements) }</span>
 	</a>
 }
 
@@ -154,7 +171,9 @@ templ MilestoneBadges(milestones []model.Milestone) {
 }
 
 templ ReadyEstimateSign(dashboard model.Dashboard, outOfBand bool) {
-	<a id="ready-estimate" href="#hours"
+	<a
+		id="ready-estimate"
+		href="#hours"
 		if outOfBand {
 			hx-swap-oob="outerHTML"
 		}
@@ -185,6 +204,8 @@ templ ReadyEstimateSign(dashboard model.Dashboard, outOfBand bool) {
 // card (credited hours changed), and the countdown, which follows the permit
 // issue date.
 templ ProfileUpdate(dashboard model.Dashboard) {
+	@TownState(dashboard, true)
+	@townHeadline(dashboard, true)
 	@ProgressPanel(dashboard, "Progress saved")
 	@RoadTestReadinessCard(dashboard, true)
 	@WhatsLeft(dashboard, true)

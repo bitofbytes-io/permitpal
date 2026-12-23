@@ -119,8 +119,16 @@ func driveNudgeClass(stale bool) string {
 	return "drive-nudge"
 }
 
-func compactHours(hours float64) string {
-	return strings.TrimSuffix(model.FormatHours(hours), ".0")
+func driveDuration(hours float64) string {
+	minutes := model.Minutes(hours)
+	switch {
+	case minutes%60 == 0:
+		return fmt.Sprintf("%d h", minutes/60)
+	case minutes < 60:
+		return fmt.Sprintf("%d min", minutes)
+	default:
+		return fmt.Sprintf("%d h %d min", minutes/60, minutes%60)
+	}
 }
 
 func initial(name string) string {
@@ -148,22 +156,5 @@ func masteredCount(requirements []model.Requirement) string {
 			count++
 		}
 	}
-	return fmt.Sprintf("%d of %d mastered", count, len(requirements))
-}
-
-func dialAngle(fraction float64) float64 { return 141 + 258*fraction }
-
-func dialRotation(fraction float64) string {
-	return fmt.Sprintf("rotate(%.3f 172 163)", dialAngle(fraction))
-}
-
-func tickPath(i int) string {
-	switch {
-	case i%20 == 0:
-		return "M316 163H293"
-	case i%5 == 0:
-		return "M316 163H301"
-	default:
-		return "M316 163H306"
-	}
+	return fmt.Sprintf("%d of %d", count, len(requirements))
 }

@@ -11,7 +11,7 @@ const (
 	NightHoursRequired = 10.0
 	// MaxRecordedHours bounds cumulative input independently of credited
 	// requirements, leaving room to replace hours excluded by a weekly cap.
-	// 1,000 hours fits numeric(5,1) and integer-tenths journal arithmetic.
+	// 1,000 hours fits numeric(5,1) and integer-minute journal arithmetic.
 	MaxRecordedHours = 1000
 	// MinPermitHoldMonths is how long the permit must be held before the
 	// road test, counted from the issue date.
@@ -23,8 +23,8 @@ const (
 	ChartWeeks = 12
 )
 
-// RecordedHoursPattern matches the 1,000-hour cumulative input ceiling.
-const RecordedHoursPattern = `(1000(\.0)?|[0-9]{1,3}(\.[0-9])?|\.[0-9])`
+// RecordedHoursPattern accepts existing decimal hours and exact H:MM durations.
+const RecordedHoursPattern = `(1000(\.0|:00)?|[0-9]{1,3}(\.[0-9]|:[0-5][0-9])?|\.[0-9])`
 
 type Driver struct {
 	ID          int64
@@ -59,7 +59,7 @@ type ProfileChange struct {
 	TotalHours, NightHours                float64
 	PermitIssueDate, RoadTestDate         *time.Time
 	KeepPermitIssueDate, KeepRoadTestDate bool
-	// Quick entry previews an increase from these totals. Compare them
+	// Both time editors start with these totals. Compare them
 	// under the profile lock before writing the previewed values.
 	ExpectedHours *RecordedHours
 }
@@ -99,6 +99,10 @@ type Tracker struct {
 }
 
 func FormatHours(hours float64) string {
+	minutes := Minutes(hours)
+	if minutes%6 != 0 {
+		return fmt.Sprintf("%d:%02d", minutes/60, minutes%60)
+	}
 	return fmt.Sprintf("%.1f", hours)
 }
 

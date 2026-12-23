@@ -100,7 +100,7 @@ func TestWeeklyCreditChartCapFlagsOnlyHoursOverTheCap(t *testing.T) {
 		t.Fatalf("exact cap %+v", exact)
 	}
 	over := weekBar(t, WeeklyCreditChart(CreditHours(saveHours(Profile{}, 10.1, 4, monday)), monday), "2026-03-09")
-	if !over.Capped || over.CreditedTotal != 10 || hourTenths(over.LoggedTotal) != 101 || over.CreditedNight != 4 {
+	if !over.Capped || over.CreditedTotal != 10 || Minutes(over.LoggedTotal) != 606 || over.CreditedNight != 4 {
 		t.Fatalf("over cap %+v", over)
 	}
 }

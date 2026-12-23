@@ -94,7 +94,7 @@ func TestRatingValuesAndDriverIsolation(t *testing.T) {
 				t.Fatal("rating missing today's date")
 			}
 		}
-		f.save(t, "/profile", url.Values{"total_hours": {"20"}, "night_hours": {"3"}})
+		f.save(t, "/profile", f.withBaseline(t, url.Values{"total_hours": {"20"}, "night_hours": {"3"}}))
 		after := trackerFor(t, f.handler.store, caleb)
 		if !reflect.DeepEqual(before, after) {
 			t.Fatal("Aiden update changed Caleb")

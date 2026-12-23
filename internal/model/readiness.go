@@ -95,12 +95,12 @@ func NewRoadTestReadiness(credit HourCredit, requirements []Requirement) RoadTes
 	return readiness
 }
 
-// hoursShort is required minus credited, in the journal's tenth-hour units.
+// hoursShort is required minus credited, in the journal's minutes.
 // Zero means the credited total already meets the requirement.
 func hoursShort(credited, required float64) float64 {
-	short := hourTenths(required) - hourTenths(credited)
+	short := Minutes(required) - Minutes(credited)
 	if short <= 0 {
 		return 0
 	}
-	return float64(short) / 10
+	return Hours(short)
 }

@@ -1,0 +1,53 @@
+package ui
+
+import (
+	"fmt"
+
+	"github.com/drywaters/permitpal/internal/model"
+)
+
+templ TownState(d model.Dashboard, outOfBand bool) {
+	<div
+		id="town-state"
+		hidden
+		data-town={ templ.JSONString(townData(d)) }
+		if outOfBand {
+			hx-swap-oob="outerHTML"
+		}
+	></div>
+}
+
+templ townHeadline(d model.Dashboard, swap bool) {
+	<header
+		id="town-head"
+		if swap {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		<h1>
+			if d.HourCredit.TotalHours >= model.TotalHoursRequired {
+				All sixty houses are up
+			} else {
+				{ fmt.Sprint(int(d.HourCredit.TotalHours)) } of 60 houses built
+			}
+		</h1>
+		<p>
+			{ driveDuration(d.HourCredit.TotalHours) } credited, { driveDuration(d.HourCredit.NightHours) } of 10 h at night. { masteredCount(d.Requirements) } skills mastered.
+			if allUnrated(d.Requirements) {
+				<span class="town-hint">Tap a car to see its maneuver.</span>
+			}
+		</p>
+	</header>
+}
+
+templ skillSummary(req model.Requirement) {
+	<i aria-hidden="true" class={ "car-icon car-" + string(req.Rating) }></i>
+	{ req.Title }
+	<span>
+		if req.RatedOn != nil {
+			{ ratingText(req.Rating) + ", " + req.RatedOn.Format("Jan 2") }
+		} else {
+			{ ratingText(req.Rating) }
+		}
+	</span>
+}

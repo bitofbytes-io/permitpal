@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -84,14 +83,21 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 	if !readDashboardForm(w, r, driver) {
 		return
 	}
+	// A pre-upgrade form cannot distinguish a date edit from a correction
+	// that would discard newer drives or the minutes it could not display.
+	base := hourBaseline(r)
+	if base == nil {
+		http.Error(w, "Reload the dashboard before editing your totals.", http.StatusBadRequest)
+		return
+	}
 	totalHours, err := parseHours(r.PostForm.Get("total_hours"))
 	if err != nil {
-		h.rejectSave(w, r, fmt.Sprintf("Total hours must be a number from 0 to %d", model.MaxRecordedHours))
+		h.rejectSave(w, r, fmt.Sprintf("Total hours must be a number from 0 to %d. Use H:MM or one decimal place", model.MaxRecordedHours))
 		return
 	}
 	nightHours, err := parseHours(r.PostForm.Get("night_hours"))
 	if err != nil {
-		h.rejectSave(w, r, fmt.Sprintf("Night hours must be a number from 0 to %d", model.MaxRecordedHours))
+		h.rejectSave(w, r, fmt.Sprintf("Night hours must be a number from 0 to %d. Use H:MM or one decimal place", model.MaxRecordedHours))
 		return
 	}
 	if nightHours > totalHours {
@@ -118,11 +124,23 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 	}
 
 	change := model.ProfileChange{
-		TotalHours: totalHours, NightHours: nightHours,
+		TotalHours: totalHours, NightHours: nightHours, ExpectedHours: base,
 		PermitIssueDate: permitIssueDate, KeepPermitIssueDate: !r.PostForm.Has("permit_issue_date"),
 		RoadTestDate: roadTestDate, KeepRoadTestDate: !r.PostForm.Has("road_test_date"),
 	}
 	h.saveProfile(w, r, driver, change, recordedAt)
+}
+
+// A stored balance from before migration 005 can have more night than total
+// hours. Allow it for comparison so the totals editor can repair it.
+func hourBaseline(r *http.Request) *model.RecordedHours {
+	entries, err := strconv.Atoi(r.PostForm.Get("base_entries"))
+	total, totalErr := parseHours(r.PostForm.Get("base_total"))
+	night, nightErr := parseHours(r.PostForm.Get("base_night"))
+	if err != nil || entries < 0 || totalErr != nil || nightErr != nil {
+		return nil
+	}
+	return &model.RecordedHours{Total: total, Night: night, Entries: entries}
 }
 
 // AddDrive checks the starting totals and journal length so a retry or a stale tab
@@ -132,23 +150,25 @@ func (h *DashboardHandler) AddDrive(w http.ResponseWriter, r *http.Request) {
 	if !readDashboardForm(w, r, driver) {
 		return
 	}
-	entries, err := strconv.Atoi(r.PostForm.Get("base_entries"))
-	if err != nil || entries < 0 {
+	base := hourBaseline(r)
+	if base == nil {
 		http.Error(w, "Reload the dashboard before adding time.", http.StatusBadRequest)
 		return
 	}
-	total, totalErr := parseHours(r.PostForm.Get("base_total"))
-	night, nightErr := parseHours(r.PostForm.Get("base_night"))
+	if base.Night > base.Total {
+		http.Error(w, "Correct night hours in Edit current totals before adding time.", http.StatusBadRequest)
+		return
+	}
 	daytime, dayErr := parseHours(r.PostForm.Get("add_day"))
 	afterDark, darkErr := parseHours(r.PostForm.Get("add_night"))
-	if totalErr != nil || nightErr != nil || night > total || dayErr != nil || darkErr != nil || daytime+afterDark == 0 {
-		http.Error(w, "Enter driving time with up to one decimal place.", http.StatusBadRequest)
+	if dayErr != nil || darkErr != nil || daytime+afterDark == 0 {
+		http.Error(w, "Enter driving time as hours and minutes (1:45) or decimal hours (1.5).", http.StatusBadRequest)
 		return
 	}
 	change := model.ProfileChange{
-		TotalHours:          math.Round((total+daytime+afterDark)*10) / 10,
-		NightHours:          math.Round((night+afterDark)*10) / 10,
-		ExpectedHours:       &model.RecordedHours{Total: total, Night: night, Entries: entries},
+		TotalHours:          model.Hours(model.Minutes(base.Total) + model.Minutes(daytime) + model.Minutes(afterDark)),
+		NightHours:          model.Hours(model.Minutes(base.Night) + model.Minutes(afterDark)),
+		ExpectedHours:       base,
 		KeepPermitIssueDate: true, KeepRoadTestDate: true,
 	}
 	if change.TotalHours > model.MaxRecordedHours {
@@ -161,7 +181,7 @@ func (h *DashboardHandler) AddDrive(w http.ResponseWriter, r *http.Request) {
 func (h *DashboardHandler) saveProfile(w http.ResponseWriter, r *http.Request, driver model.Driver, change model.ProfileChange, recordedAt time.Time) {
 	saved, err := h.store.UpdateProfile(r.Context(), driver.ID, change, recordedAt)
 	if errors.Is(err, repository.ErrHoursChanged) {
-		http.Error(w, "Your hours changed. Reload to check your totals before adding time.", http.StatusBadRequest)
+		http.Error(w, "Your hours changed. Reload to check your totals before saving.", http.StatusBadRequest)
 		return
 	}
 	if err != nil {
@@ -280,6 +300,12 @@ func (h *DashboardHandler) rejectSave(w http.ResponseWriter, r *http.Request, me
 func parseHours(value string) (float64, error) {
 	if !hoursPattern.MatchString(value) {
 		return 0, errors.New("invalid hours")
+	}
+	if h, m, ok := strings.Cut(value, ":"); ok {
+		// The form pattern has already bounded hours and the two minute digits.
+		hours, _ := strconv.Atoi(h)
+		minutes, _ := strconv.Atoi(m)
+		return model.Hours(hours*60 + minutes), nil
 	}
 	return strconv.ParseFloat(value, 64)
 }

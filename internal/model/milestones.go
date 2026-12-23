@@ -15,18 +15,18 @@ type Milestone struct {
 
 type milestoneLine struct {
 	key, label string
-	tenths     int
+	minutes    int
 	night      bool
 }
 
 // milestoneLines are the badge lines in display order: total hours at 10, 30,
 // 45 and 60, then the night requirement.
 var milestoneLines = []milestoneLine{
-	{key: "total-10", label: "10 total hours", tenths: 100},
-	{key: "total-30", label: "30 total hours", tenths: 300},
-	{key: "total-45", label: "45 total hours", tenths: 450},
-	{key: "total-60", label: "60 total hours", tenths: hourTenths(TotalHoursRequired)},
-	{key: "night-10", label: "Night hours complete", tenths: hourTenths(NightHoursRequired), night: true},
+	{key: "total-10", label: "10 total hours", minutes: 10 * 60},
+	{key: "total-30", label: "30 total hours", minutes: 30 * 60},
+	{key: "total-45", label: "45 total hours", minutes: 45 * 60},
+	{key: "total-60", label: "60 total hours", minutes: Minutes(TotalHoursRequired)},
+	{key: "night-10", label: "Night hours complete", minutes: Minutes(NightHoursRequired), night: true},
 }
 
 // Milestones replays the recorded cumulative snapshots. A badge is dated by
@@ -40,11 +40,11 @@ func Milestones(profile Profile) []Milestone {
 	for i, line := range milestoneLines {
 		milestones[i] = Milestone{Key: line.key, Label: line.label}
 		for _, entry := range entries {
-			tenths := entry.TotalTenths
+			minutes := entry.TotalMinutes
 			if line.night {
-				tenths = entry.NightTenths
+				minutes = entry.NightMinutes
 			}
-			if tenths < line.tenths {
+			if minutes < line.minutes {
 				milestones[i] = Milestone{Key: line.key, Label: line.label}
 				continue
 			}
@@ -70,7 +70,7 @@ func NewMilestones(previous, next Profile) []Milestone {
 		if line.night {
 			before, after = previous.NightHours, next.NightHours
 		}
-		if hourTenths(before) < line.tenths && hourTenths(after) >= line.tenths {
+		if Minutes(before) < line.minutes && Minutes(after) >= line.minutes {
 			on := startOfDay(next.UpdatedAt)
 			earned = append(earned, Milestone{Key: line.key, Label: line.label, Reached: true, On: &on})
 		}

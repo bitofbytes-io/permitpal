@@ -67,8 +67,8 @@ func TestHourEntriesStorageParity(t *testing.T) {
 			t.Fatalf("duplicate submissions journaled: %+v", got.Profile.HourEntries)
 		}
 		// A caller cannot mutate the memory store's journal through returned data.
-		first.Profile.HourEntries[0].TotalTenths = 600
-		if tracker().Profile.HourEntries[0].TotalTenths != 150 {
+		first.Profile.HourEntries[0].TotalMinutes = 600
+		if tracker().Profile.HourEntries[0].TotalMinutes != 900 {
 			t.Fatal("shared journal slice")
 		}
 		save(12, 2, sunday)
@@ -125,7 +125,7 @@ func TestInvalidProfileHoursLeaveTrackerUnchanged(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if saved.Profile.TotalHours != 0.1 || saved.Profile.NightHours != 0.1 || len(saved.Profile.HourEntries) != 1 || saved.Profile.HourEntries[0].TotalTenths != 1 || saved.Profile.HourEntries[0].NightTenths != 1 {
+		if saved.Profile.TotalHours != 0.1 || saved.Profile.NightHours != 0.1 || len(saved.Profile.HourEntries) != 1 || saved.Profile.HourEntries[0].TotalMinutes != 6 || saved.Profile.HourEntries[0].NightMinutes != 6 {
 			t.Fatalf("valid tenth did not persist: %+v", saved)
 		}
 		before, err := store.GetTracker(ctx, driver.ID)
@@ -140,7 +140,7 @@ func TestInvalidProfileHoursLeaveTrackerUnchanged(t *testing.T) {
 			{TotalHours: 0.01},
 			{TotalHours: 1.01, NightHours: 0.1},
 			{TotalHours: 1, NightHours: 0.01},
-			{TotalHours: 1, NightHours: 0.15},
+			{TotalHours: 1, NightHours: 0.151},
 			{TotalHours: math.Nextafter(0.1, 1)},
 			{TotalHours: model.MaxRecordedHours, NightHours: 999.99},
 		}

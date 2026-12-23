@@ -20,74 +20,6 @@ templ driveIcon(night bool) {
 	</svg>
 }
 
-// The server draws both scales at their saved positions. The client only
-// interpolates between readings and previews the pending part of a drive.
-templ dial(night bool, name string, value, goal, left, other, otherGoal float64) {
-	{{ divisions := 6 }}
-	if night {
-		{{ divisions = 5 }}
-	}
-	{{ fraction := min(1.0, value / goal) }}
-	<div class="instrument" data-mode={ name } data-hours={ model.FormatHours(value) } data-goal={ fmt.Sprint(goal) }>
-		<div class="dial" role="img" aria-label={ model.FormatHours(value) + " " + name + " hours" }>
-			<svg viewBox="0 0 344 274" aria-hidden="true">
-				<path d="M53.874 258.657 A152 152 0 1 1 290.126 258.657" stroke="#414245" stroke-width="3" fill="none"></path>
-				<path class="sweep" d="M53.874 258.657 A152 152 0 1 1 290.126 258.657" pathLength="1" stroke-dasharray={ fmt.Sprintf("%.6f 1", fraction) } stroke="#ff6028" stroke-width="4" fill="none"></path>
-				<g class="marks">
-					for i := range divisions*20 + 1 {
-						{{ pos := float64(i) / float64(divisions*20) }}
-						<path transform={ dialRotation(pos) } d={ tickPath(i) } class={ templ.KV("lit", pos <= fraction) }></path>
-					}
-				</g>
-				for i := range divisions + 1 {
-					{{ angle := dialAngle(float64(i) / float64(divisions)) }}
-					<text transform={ fmt.Sprintf("translate(172 163) rotate(%.3f) translate(106 0) rotate(%.3f)", angle, -angle) } dominant-baseline="central" text-anchor="middle">{ fmt.Sprint(int(goal)*i/divisions) }</text>
-				}
-				<g class="needle" transform={ dialRotation(fraction) } fill="white">
-					<path d="M287 163 327 160V166Z"></path>
-					<circle cx="324" cy="163" r="9" opacity=".16"></circle>
-					<circle cx="324" cy="163" r="5"></circle>
-				</g>
-				<g class="pending" visibility="hidden">
-					<path d="M53.874 258.657 A152 152 0 1 1 290.126 258.657" pathLength="1" fill="none" stroke-width="5" stroke="#ffb18b"></path>
-					<path fill="#ffb18b" d="M330 163l7 -4v8Z"></path>
-				</g>
-			</svg>
-			<div class="readout" aria-hidden="true">
-				@driveIcon(night)
-				<strong class={ templ.KV("long-reading", len(compactHours(value)) > 4) }>{ compactHours(value) }</strong>
-				<span>of { fmt.Sprint(goal) } { name } h</span>
-			</div>
-			<span class="gain" aria-hidden="true"></span>
-		</div>
-		<div class="dial-footer">
-			<span>
-				if night {
-					Total
-				} else {
-					Night
-				}
-				<b>{ compactHours(other) } / { fmt.Sprint(otherGoal) } h</b>
-			</span>
-			if left > 0 && value+left > goal+0.01 {
-				<span><b>{ compactHours(goal-left) } h</b> credited</span>
-			}
-			<span><b>{ compactHours(left) } h</b> left</span>
-		</div>
-	</div>
-}
-
-templ instruments(d model.Dashboard) {
-	<section class="cluster" aria-label="Recorded driving hours">
-		<div class="mode" role="group" aria-label="Gauge">
-			<button type="button" data-dial="total" aria-pressed="true">Total</button>
-			<button type="button" data-dial="night" aria-pressed="false">Night</button>
-		</div>
-		@dial(false, "total", d.Profile.TotalHours, model.TotalHoursRequired, d.Readiness.TotalHoursLeft, d.Profile.NightHours, model.NightHoursRequired)
-		@dial(true, "night", d.Profile.NightHours, model.NightHoursRequired, d.Readiness.NightHoursLeft, d.Profile.TotalHours, model.TotalHoursRequired)
-	</section>
-}
-
 templ stepper(label, name string, night bool) {
 	<div class="step-row">
 		<span>
@@ -95,55 +27,70 @@ templ stepper(label, name string, night bool) {
 			{ label }
 		</span>
 		<div class="step">
-			<button type="button" data-step="-5" aria-label={ "Decrease " + label }>
+			<button type="button" data-step="-30" aria-label={ "Decrease " + label }>
 				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg>
 			</button>
-			<input type="hidden" name={ name } value="0"/>
-			<b aria-live="polite">0 h</b>
-			<button type="button" data-step="5" aria-label={ "Increase " + label }>
+			<input type="text" pattern={ model.RecordedHoursPattern } title="Enter H:MM or decimal hours" aria-label={ label + " hours" } name={ name } value="0"/>
+			<button type="button" class="time-value" data-period={ label } aria-haspopup="dialog" aria-controls="drive-time"><span aria-live="polite">0 h</span></button>
+			<button type="button" data-step="30" aria-label={ "Increase " + label }>
 				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>
 			</button>
 		</div>
 	</div>
 }
 
+// Keep a rejected draft tied to its original snapshot, even if another
+// tab added a drive before the validation error was rendered.
+templ hourBaseline(profile model.Profile, form FormState) {
+	<input type="hidden" name="base_total" value={ form.value("base_total", model.FormatHours(profile.TotalHours)) }/>
+	<input type="hidden" name="base_night" value={ form.value("base_night", model.FormatHours(profile.NightHours)) }/>
+	<input type="hidden" name="base_entries" value={ form.value("base_entries", strconv.Itoa(len(profile.HourEntries))) }/>
+}
+
 templ quickEntry(d model.Dashboard, savedMessage string) {
 	{{ used := model.WeeklyHourCap - d.LastDrive.RemainingHours }}
 	<form id="drive-form" class="quick" method="post" action="/save/drive" hx-post="/save/drive" hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt={ progressControls } data-used={ model.FormatHours(used) } data-cap={ strconv.Itoa(model.WeeklyHourCap) } data-limit={ strconv.Itoa(model.MaxRecordedHours) }>
 		<input type="hidden" name="form_driver" value={ d.Driver.Username }/>
-		<input type="hidden" name="base_total" value={ model.FormatHours(d.Profile.TotalHours) }/>
-		<input type="hidden" name="base_night" value={ model.FormatHours(d.Profile.NightHours) }/>
-		<input type="hidden" name="base_entries" value={ strconv.Itoa(len(d.Profile.HourEntries)) }/>
-		<div>
-			<h1>Add driving time</h1>
-			if savedMessage != "" {
-				<p class="save-feedback" role="status">{ savedMessage }</p>
-			}
-			<p class={ "last-entry", templ.KV("stale", d.LastDrive.Stale) }>{ lastEntry(d.LastDrive) }</p>
-		</div>
+		@hourBaseline(d.Profile, FormState{})
+		if savedMessage != "" {
+			<p class="save-feedback" role="status">{ savedMessage }</p>
+		}
+		<noscript><p>Enter hours and minutes (0:45) or decimal hours (1.5).</p></noscript>
 		<div class="quick-controls">
 			@stepper("Daytime", "add_day", false)
 			@stepper("Night", "add_night", true)
 		</div>
 		<div>
+			<p class="preview" aria-live="polite">Up to { fmt.Sprint(model.WeeklyHourCap) } hours count each week.</p>
+			<p class="form-error" role="alert" hidden></p>
+			<button type="submit" class="primary"><span>Add hours</span></button>
+			<a class="edit-link" href="#progress-form">Edit current totals</a>
+		</div>
+		<div>
 			<div class="week-usage">
 				<span>This week</span>
-				<b>{ compactHours(used) } / { fmt.Sprint(model.WeeklyHourCap) } h</b>
+				<b>{ driveDuration(used) } / { fmt.Sprint(model.WeeklyHourCap) } h</b>
 			</div>
 			<div class="ticks" aria-hidden="true">
 				for range model.WeeklyHourCap {
 					<i></i>
 				}
 			</div>
-			<p class="preview" aria-live="polite">Up to { fmt.Sprint(model.WeeklyHourCap) } hours count each week.</p>
-		</div>
-		<div>
-			<p class="form-error" role="alert" hidden></p>
-			<button type="submit" class="primary">
-				<span>Add hours</span>
-				@arrow()
-			</button>
-			<a class="edit-link" href="#progress-form">Edit current totals</a>
+			<p class={ "last-entry", templ.KV("stale", d.LastDrive.Stale) }>{ lastEntry(d.LastDrive) }</p>
 		</div>
 	</form>
+	<dialog id="drive-time" aria-labelledby="drive-time-title">
+		<form method="dialog" novalidate>
+			<h2 id="drive-time-title">Driving time</h2>
+			<div class="duration-fields">
+				<label>Hours<input name="hours" type="text" inputmode="numeric" pattern="[0-9]{1,4}" autocomplete="off"/></label>
+				<label>Minutes<input name="minutes" type="text" inputmode="numeric" pattern="[0-5]?[0-9]" autocomplete="off"/></label>
+			</div>
+			<p class="duration-error" role="alert" hidden></p>
+			<div class="duration-actions">
+				<button type="button">Cancel</button>
+				<button type="submit" class="primary">Set time</button>
+			</div>
+		</form>
+	</dialog>
 }

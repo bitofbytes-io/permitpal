@@ -10,13 +10,16 @@ import (
 // an undated opening balance. Dated entries retain the server's local save
 // date even if APP_TIMEZONE later changes.
 type HourEntry struct {
-	RecordedAt  time.Time
-	RecordedOn  time.Time
-	TotalTenths int
-	NightTenths int
+	RecordedAt   time.Time
+	RecordedOn   time.Time
+	TotalMinutes int
+	NightMinutes int
 }
 
-func hourTenths(hours float64) int { return int(math.Round(hours * 10)) }
+// Minutes converts the public hour values to the integer unit used for
+// journal snapshots, credit, comparisons and time arithmetic.
+func Minutes(hours float64) int { return int(math.Round(hours * 60)) }
+func Hours(minutes int) float64 { return float64(minutes) / 60 }
 
 // Older binaries can change the stored totals without journaling. Record
 // when we reconcile on save, but never infer a date for those hours.
@@ -31,9 +34,9 @@ func appendIfChanged(entries []HourEntry, profile Profile, at, on time.Time) []H
 	if len(entries) > 0 {
 		last = entries[len(entries)-1]
 	}
-	total, night := hourTenths(profile.TotalHours), hourTenths(profile.NightHours)
-	if last.TotalTenths == total && last.NightTenths == night {
+	total, night := Minutes(profile.TotalHours), Minutes(profile.NightHours)
+	if last.TotalMinutes == total && last.NightMinutes == night {
 		return entries
 	}
-	return append(entries, HourEntry{RecordedAt: at, RecordedOn: on, TotalTenths: total, NightTenths: night})
+	return append(entries, HourEntry{RecordedAt: at, RecordedOn: on, TotalMinutes: total, NightMinutes: night})
 }

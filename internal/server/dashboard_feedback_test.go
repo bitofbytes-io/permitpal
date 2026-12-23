@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,9 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 	}{
 		{name: "save-feedback", check: checkSavedFeedback},
 		{name: "instruments", check: checkDrive},
+		{name: "minutes", check: checkMinutes},
+		{name: "town", check: checkUnrated},
+		{name: "fallback", check: checkDrive},
 		{name: "cumulative-limit", setup: seedLastWeekHours, check: checkCumulativeHours},
 	}
 	for _, backend := range []string{"memory", "postgres"} {
@@ -40,23 +44,39 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 				if scenario.setup != nil {
 					scenario.setup(t, app)
 				}
-				scenario.check(t, runDashboardScenario(t, app, scenario.name))
+				scenario.check(t, runDashboardScenario(t, app, scenario.name, "aiden"))
 			})
 		}
 	}
+	t.Run("postgres/original-checklist", func(t *testing.T) {
+		app := newTestApp(t)
+		app.store = repository.NewPostgresStore(testdb.NewWithLegacyData(t))
+		driver, err := app.store.DriverByUsername(t.Context(), "caleb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, err := app.store.GetTracker(t.Context(), driver.ID)
+		if err != nil || len(before.Requirements) != 13 {
+			t.Fatalf("expected original tracker, got %d skills, err=%v", len(before.Requirements), err)
+		}
+		after := runDashboardScenario(t, app, "original-checklist", "caleb")
+		if !reflect.DeepEqual(before, after) {
+			t.Fatal("opening the town or selecting a car changed the original tracker")
+		}
+	})
 }
 
-func runDashboardScenario(t *testing.T, app *Server, scenario string) model.Tracker {
+func runDashboardScenario(t *testing.T, app *Server, scenario, username string) model.Tracker {
 	t.Helper()
 	ts := httptest.NewServer(app.Router())
 	defer ts.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "node", "internal/server/testdata/dashboard_feedback.cjs", ts.URL, scenario).CombinedOutput()
+	output, err := exec.CommandContext(ctx, "node", "internal/server/testdata/dashboard_feedback.cjs", ts.URL, scenario, username).CombinedOutput()
 	if err != nil {
 		t.Fatalf("browser check failed: %v\n%s", err, output)
 	}
-	driver, err := app.store.DriverByUsername(ctx, "aiden")
+	driver, err := app.store.DriverByUsername(ctx, username)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,5 +146,24 @@ func checkDrive(t *testing.T, tracker model.Tracker) {
 	p := tracker.Profile
 	if p.TotalHours != 2 || p.NightHours != 1 || len(p.HourEntries) != 2 {
 		t.Fatalf("expected two quick entries, got %+v", p)
+	}
+}
+
+func checkUnrated(t *testing.T, tracker model.Tracker) {
+	t.Helper()
+	for _, skill := range tracker.Requirements {
+		if skill.Rating != model.RatingNotRated {
+			t.Fatalf("demonstration rated %s", skill.Key)
+		}
+	}
+	if len(tracker.Profile.HourEntries) > 0 {
+		t.Fatal("demonstration recorded a drive")
+	}
+}
+
+func checkMinutes(t *testing.T, tracker model.Tracker) {
+	p := tracker.Profile
+	if p.TotalHours != model.Hours(63) || p.NightHours != model.Hours(18) || len(p.HourEntries) != 2 {
+		t.Fatalf("minute entries changed: %+v", p)
 	}
 }

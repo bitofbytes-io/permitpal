@@ -5,7 +5,7 @@
 const assert = require("node:assert/strict");
 const { chromium } = require(process.env.PERMITPAL_PLAYWRIGHT_MODULE);
 
-const [, , baseURL, scenario = "save-feedback"] = process.argv;
+const [, , baseURL, scenario = "save-feedback", driver = "aiden"] = process.argv;
 
 // countRequests counts sent requests in window.sent as they are sent, and
 // finished ones in window.loaded, a task after every load listener the page
@@ -62,7 +62,10 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
 (async () => {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ hasTouch: scenario === "town" || scenario === "minutes" });
+    if (scenario === "save-feedback" || scenario === "cumulative-limit") {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+    }
     await page.addInitScript(countRequests);
     const problems = [];
     page.on("pageerror", (err) => problems.push(err.message));
@@ -78,7 +81,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
 
     await page.goto(baseURL + "/login");
     const username = page.getByLabel("Username");
-    await username.fill("aiden");
+    await username.fill(driver);
     // Simulate a focusable password-manager control inserted after Username.
     await username.evaluate((el) => el.after(document.createElement("button")));
     await username.press("Tab");
@@ -92,7 +95,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     page.on("request", (request) => {
       if (request.method() !== "POST") return;
       const path = new URL(request.url()).pathname;
-      if (!path.startsWith("/save/") || new URLSearchParams(request.postData()).get("form_driver") !== "aiden") {
+      if (!path.startsWith("/save/") || new URLSearchParams(request.postData()).get("form_driver") !== driver) {
         problems.push("Unguarded dashboard save to " + path);
       }
     });
@@ -100,43 +103,208 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     const progress = page.locator("form.progress-form");
     const panel = page.locator("#progress-panel");
     const saveProgress = () => settle(page, () => progress.getByRole("button", { name: "Save progress" }).click());
+    async function openSkill(key) {
+      const row = page.locator("#requirement-" + key);
+      if (!await row.locator("[name=notes]").isVisible()) await row.locator(".skill-link").click();
+    }
+    const town = page.locator("#town");
+    const waitTown = (name, value) => page.waitForFunction(
+      ([key, expected]) => document.getElementById("town").dataset[key] === expected, [name, String(value)],
+    );
+    if (scenario === "original-checklist") {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await waitTown("ready", true);
+      assert.ok(await town.locator("canvas").isVisible());
+      const rows = page.locator(".checklist-row");
+      const ids = await rows.evaluateAll(rows => rows.map(row => row.id));
+      assert.equal(ids.length, 13);
+      assert.ok(ids.includes("requirement-starting-the-car"));
+      for (const id of ids) {
+        const key = id.slice("requirement-".length);
+        await page.locator("#" + id + " .skill-link").click();
+        await waitTown("selected", key);
+        assert.equal(await page.locator("#edit-skill").getAttribute("href"), "#" + id);
+        assert.equal(await page.locator("#" + id).getAttribute("action"), "/save/requirements/" + key);
+      }
+      assert.deepEqual(problems, []);
+      return;
+    }
+    if (scenario === "fallback") {
+      // Both failures still allow real, guarded saves through the same queue.
+      await page.route("**/static/town.js", route => route.fulfill({ status: 404 }));
+      await page.reload();
+      await page.waitForFunction(() => window.htmx);
+      assert.equal(await town.locator("canvas").isHidden(), true);
+      assert.equal(await town.locator("h1").isVisible(), true);
+      await settle(page, () => page.getByRole("button", { name: "Add 1 hour" }).click());
+      await page.unrouteAll();
+      await page.addInitScript(() => {
+        const context = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+          return type.startsWith("webgl") ? null : context.call(this, type, ...args);
+        };
+      });
+      const warning = page.waitForEvent("console", msg => msg.text().includes("Town unavailable"));
+      await page.reload();
+      await warning;
+      await page.waitForFunction(() => window.htmx);
+      assert.equal(await town.locator("canvas").isHidden(), true);
+      await page.getByRole("button", { name: "Decrease Daytime" }).click();
+      await page.getByRole("button", { name: "Decrease Daytime" }).click();
+      await page.getByRole("button", { name: "Increase Night" }).click();
+      await page.getByRole("button", { name: "Increase Night" }).click();
+      await settle(page, () => page.getByRole("button", { name: "Add 1 hour" }).click());
+      assert.equal(await page.locator("#total_hours").inputValue(), "2.0");
+      assert.deepEqual(problems, []);
+      return;
+    }
+    if (scenario === "town") {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await waitTown("ready", true);
+      assert.match(await town.innerText(), /Tap a car to see its maneuver/);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const scroll = () => page.evaluate(() => scrollY);
+      const before = await scroll();
+      // Projected centre of the white Parking car at 390 by 844.
+      await town.locator("canvas").tap({ position: { x: 233, y: 339 } });
+      await waitTown("selected", "parking");
+      assert.equal(new URL(page.url()).hash, "#requirement-parking");
+      await waitTown("demo", "parking");
+      assert.equal(await scroll(), before);
+      await waitTown("demo", "");
+      await page.waitForTimeout(500);
+      assert.equal(await town.getAttribute("data-demo"), "", "demo looped");
+      await page.getByRole("link", { name: "Edit Parking" }).click();
+      const parking = page.locator("#requirement-parking");
+      assert.ok(await scroll() > before);
+      assert.ok(await parking.locator("[name=notes]").isVisible());
+      const box = await parking.boundingBox();
+      assert.ok(box.y >= 0 && box.y < 844, "phone edit missed the skill");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.keyboard.press("Escape");
+      await waitTown("selected", "");
+      await openSkill("backing");
+      await waitTown("selected", "backing");
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.waitForTimeout(350);
+      assert.equal(await town.getAttribute("data-demo"), "");
+      assert.equal(await page.locator("#requirement-backing input:checked").count(), 0);
+      await page.getByRole("button", { name: "Whole town" }).click();
+      assert.equal(new URL(page.url()).hash, "");
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.getByRole("button", { name: "Make it night" }).click();
+      await page.reload();
+      await waitTown("ready", true);
+      assert.equal(await page.locator("html").getAttribute("data-sky"), "night");
+      // The unrated hint wraps on small phones. Keep it clear of the town's
+      // labels in portrait and when the board shifts beside it in landscape.
+      for (const [width, height] of [[320, 568], [667, 375], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForFunction(() => {
+          const title = document.querySelector("#town-head").getBoundingClientRect();
+          const tags = [...document.querySelectorAll("#tags .tag")].filter(el => el.checkVisibility({ visibilityProperty: true }));
+          return tags.some(el => el.classList.contains("test")) && tags.every(el => {
+            const box = el.getBoundingClientRect();
+            return box.top >= title.bottom + 8 || box.left >= title.right + 8;
+          });
+        }, null, { timeout: 5000 });
+        const stage = await town.boundingBox();
+        const controls = await page.locator(".town-tools").boundingBox();
+        const tabs = await page.locator(".top").boundingBox();
+        assert.ok(controls.y - (stage.y + stage.height) >= 12, "controls touch the town");
+        assert.ok(tabs.y - (controls.y + controls.height) >= 12, "controls touch the tabs");
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "mobile page overflows");
+      }
+      await page.evaluate(() => document.querySelector("#town canvas").dispatchEvent(new Event("webglcontextlost")));
+      assert.equal(await town.locator("canvas").isHidden(), true);
+      assert.equal(await page.locator("#drive-form .primary").isEnabled(), true);
+      assert.deepEqual(problems, []);
+      return;
+    }
+    if (scenario === "minutes") {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width: 320, height: 640 });
+      await waitTown("ready", true);
+      const drive = page.locator("#drive-form");
+      const button = name => drive.getByRole("button", { name });
+      const dialog = page.getByRole("dialog");
+      const hours = dialog.getByLabel("Hours");
+      const mins = dialog.getByLabel("Minutes");
+      const apply = dialog.getByRole("button", { name: "Set time" });
+      await button(/Edit Daytime time/).tap();
+      assert.equal(await hours.inputValue(), "1");
+      await hours.fill("0");
+      await mins.fill("60");
+      await apply.tap();
+      assert.match((await alerts(dialog))[0], /0 to 59/);
+      await mins.fill("45");
+      await apply.tap();
+      await button("Increase Daytime").tap();
+      await button(/Edit Daytime time/).tap();
+      assert.equal(await hours.inputValue(), "1");
+      assert.equal(await mins.inputValue(), "15");
+      await mins.fill("42");
+      await dialog.getByRole("button", { name: "Cancel" }).tap();
+      await button("Decrease Daytime").tap();
+      await button(/Edit Night time/).tap();
+      await mins.fill("17");
+      await mins.press("Enter");
+      await waitTown("ghosts", 62);
+      assert.equal(await page.locator("#total_hours").inputValue(), "0.0");
+      await settle(page, () => button("Add 1 h 2 min").tap());
+      // The renderer pauses while the phone is scrolled down to the form.
+      await page.evaluate(() => scrollTo(0, 0));
+      await waitTown("houses", 62);
+      await page.reload();
+      await waitTown("houses", 62);
+      assert.equal(await page.locator("#total_hours").inputValue(), "1:02");
+      assert.equal(await page.locator("#night_hours").inputValue(), "0:17");
+      await page.locator("#road_test_date").fill("2028-03-15");
+      await saveProgress();
+      await button(/Edit Night time/).tap();
+      await mins.fill("1");
+      await apply.tap();
+      await settle(page, () => button("Add 1 min").tap());
+      await page.evaluate(() => scrollTo(0, 0));
+      await waitTown("houses", 63);
+      assert.equal(await page.locator("#total_hours").inputValue(), "1:03");
+      assert.equal(await page.locator("#road_test_date").inputValue(), "2028-03-15");
+      assert.deepEqual(problems, []);
+      return;
+    }
     if (scenario === "instruments") {
       const drive = page.locator("#drive-form");
       const button = name => drive.getByRole("button", { name });
-      const gauge = name => panel.locator('[data-mode="' + name + '"]');
-      const total = gauge("total");
-      const night = gauge("night");
-      const reading = dial => dial.locator(".readout strong").innerText();
-      const angle = dial => dial.locator(".needle").getAttribute("transform");
-      const initial = await angle(total);
+      await waitTown("ready", true);
+      await waitTown("houses", 0);
       await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
       await button("Increase Night").click();
-      assert.equal(await reading(total), "0");
-      assert.equal(await angle(total), initial, "a pending drive moved the saved needle");
-      assert.match(await drive.innerText(), /1.5 h total, including 0.5 h at night/);
+      await waitTown("ghosts", 90);
+      assert.equal(await town.getAttribute("data-houses"), "0", "a pending drive built houses");
+      assert.match(await drive.innerText(), /1 h 30 min total, including 30 min at night/);
       await captureScreenshots(page, "-preview");
 
       // A failed request must leave the pending drive editable.
       await page.route("**/save/drive", route => route.fulfill({ status: 400, body: "Please retry" }));
-      await settle(page, () => button("Add 1.5 hours").click());
+      await settle(page, () => button("Add 1 h 30 min").click());
       assert.deepEqual(await alerts(drive), ["Please retry"]);
-      assert.equal(await angle(total), initial);
+      assert.equal(await town.getAttribute("data-houses"), "0");
+      assert.equal(await town.getAttribute("data-ghosts"), "90");
       await page.unrouteAll();
 
-      // Sample the actual SVG over the animation, including intermediate frames.
+      // Count values written by the renderer, including intermediate frames.
       await page.evaluate(() => {
-        window.angles = new Set();
-        function sample() {
-          window.angles.add(document.querySelector('[data-mode="total"] .needle').getAttribute("transform"));
-          if (document.querySelector('[data-mode="total"] .readout strong').textContent !== "1.5") {
-            requestAnimationFrame(sample);
-          }
-        }
-        sample();
+        const el = document.getElementById("town");
+        window.drawn = [];
+        new MutationObserver(() => window.drawn.push(Number(el.dataset.houses)))
+          .observe(el, { attributes: true, attributeFilter: ["data-houses"] });
       });
-      await settle(page, () => button("Add 1.5 hours").click());
-      await page.waitForFunction(() => document.querySelector('[data-mode="total"] .readout strong').textContent === "1.5");
-      assert.ok(await page.evaluate(() => window.angles.size > 2), "needle jumped directly to the end");
+      await settle(page, () => button("Add 1 h 30 min").click());
+      await waitTown("houses", 90);
+      assert.ok(await page.evaluate(() => window.drawn.some(n => n > 0 && n < 90)), "houses jumped to the end");
+      assert.equal(await town.getAttribute("data-ghosts"), "0");
+      assert.equal(await page.locator("html").getAttribute("data-sky"), "day");
       assert.equal(await page.locator("#total_hours").inputValue(), "1.5");
       assert.equal(await page.locator("#night_hours").inputValue(), "0.5");
       assert.deepEqual(await statuses(panel), ["Progress saved"]);
@@ -150,27 +318,27 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await page.locator("#night_hours").fill("0.5");
 
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.getByRole("button", {name: "Night", exact: true}).click();
-      assert.equal(await night.isVisible(), true);
-      assert.equal(await total.isVisible(), false);
+      await page.evaluate(() => { window.drawn = []; });
       await button("Increase Night").click();
       // A quick save must not discard an unsaved edit in the totals form.
       await page.locator("#permit_issue_date").fill("2025-01-01");
-      await button("Add 0.5 hours").click();
+      await button("Add 30 min").click();
       assert.match((await alerts(drive))[0], /Save your edits/);
       assert.equal(await page.locator("#permit_issue_date").inputValue(), "2025-01-01");
       await saveProgress();
       assert.equal(await page.locator("#permit_issue_date").inputValue(), "2025-01-01");
-      assert.equal(await button("Add 0.5 hours").isEnabled(), true);
+      assert.equal(await button("Add 30 min").isEnabled(), true);
       assert.equal(await button("Decrease Daytime").isDisabled(), true);
       assert.match(await drive.innerText(), /2 h total, including 1 h at night/);
-      await settle(page, () => button("Add 0.5 hours").click());
-      assert.equal(await night.isVisible(), true);
-      assert.equal(await reading(night), "1");
-      assert.equal(await reading(total), "2");
-      assert.match(await drive.innerText(), /2 \/ 10 h/);
+      await settle(page, () => button("Add 30 min").click());
+      await waitTown("houses", 120);
+      assert.deepEqual(await page.evaluate(() => window.drawn), [120], "reduced motion animated houses");
+      assert.equal(await page.locator("html").getAttribute("data-sky"), "night");
+      assert.equal(await page.locator("#night_hours").inputValue(), "1.0");
+      assert.equal(await page.locator("#total_hours").inputValue(), "2.0");
+      assert.match(await drive.innerText(), /2 h \/ 10 h/);
       await page.reload();
-      assert.equal(await reading(total), "2");
+      await waitTown("houses", 120);
       await page.locator('nav a[href="#skills"]').click();
       await page.locator('#practice-focus a[href="#requirement-quick-stop"]').click();
       assert.equal(await page.locator("#requirement-quick-stop:target").isVisible(), true);
@@ -207,7 +375,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.equal(await quick.getByRole("button", { name: "Decrease Daytime" }).isDisabled(), true);
       for (const field of ["total_hours", "night_hours"]) {
         const input = page.locator("#" + field);
-        for (const [value, valid] of [[".5", true], ["1000", true], ["1000.0", true], ["1000.1", false], ["1.23", false]]) {
+        for (const [value, valid] of [[".5", true], ["1000", true], ["1000.0", true], ["1000.1", false], ["1.23", false], ["1:45", true], ["1:60", false], ["1000:01", false]]) {
           await input.fill(value);
           assert.equal(await input.evaluate((el) => el.checkValidity()), valid, `${field} validity for ${value}`);
         }
@@ -246,6 +414,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
         assert.equal(response.status(), status);
         assert.equal(page.url(), baseURL + (status === 303 ? "/" : path));
       };
+      await openSkill("quick-stop");
       await skill.locator("input[value=good]").check();
       const draft = 'A <test> & "quotes" ' + "x".repeat(1001);
       await notes.fill(draft);
@@ -257,6 +426,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await nativeSave("/save/requirements/quick-stop", () => notes.press("Enter"));
       assert.equal(await notes.inputValue(), "Native edit");
       assert.equal(await skill.locator("input[value=good]").isChecked(), true);
+      await openSkill("quick-stop");
       await nativeSave("/save/requirements/quick-stop", () => skill.locator(".clear-rating").click());
       assert.equal(await skill.locator("input:checked").count(), 0);
       assert.equal(await notes.inputValue(), "Native edit");
@@ -270,7 +440,10 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.equal(await page.locator("#night_hours").inputValue(), "61.5");
       assert.equal(await page.locator("#road_test_date").isDisabled(), true);
       const appointment = await page.request.post(baseURL + "/save/profile", {
-        form: { form_driver: "aiden", total_hours: "61", night_hours: "21", road_test_date: "2028-03-15" },
+        form: {
+          form_driver: "aiden", total_hours: "61", night_hours: "21", road_test_date: "2028-03-15",
+          base_total: "61", base_night: "21", base_entries: "4",
+        },
         maxRedirects: 0,
       });
       assert.equal(appointment.status(), 303);
@@ -313,6 +486,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     const update = (form, title) => settle(page, () => form.getByRole("button", { name: "Update " + title }).click());
     const clear = (form, title) => settle(page, () => form.getByRole("button", { name: "Clear rating for " + title }).click());
 
+    await openSkill("use-of-lane");
     await row.locator("input[value=good]").check();
     await row.locator("[name=rated_on]").fill("2025-01-01");
     await row.locator("[name=notes]").fill("Original");
@@ -335,6 +509,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     await row.getByRole("button", { name: "Update Use of lane" }).click();
     await until(() => heldSave.length === 1);
     const otherNotes = other.locator("[name=notes]");
+    await openSkill("quick-stop");
     await otherNotes.click();
     await otherNotes.fill("Keep typing");
     await settle(page, () => heldSave.shift().continue());
@@ -457,6 +632,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     const reloadedRow = async () => {
       await page.reload();
       await page.waitForFunction(() => window.htmx);
+      await openSkill("use-of-lane");
       return rowState(row);
     };
 
@@ -479,6 +655,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     // rejection arrives, then shows it with the rejected values and is usable
     // again. A corrected save then persists.
     const tooLong = "<b>" + "x".repeat(1000);
+    await openSkill("use-of-lane");
     await row.locator("input[value=good]").check();
     await row.locator("[name=rated_on]").fill("2025-04-01");
     await row.locator("[name=notes]").fill(tooLong);
@@ -492,6 +669,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     }
     assert.deepEqual(await reloadedRow(), cleared, "a rejected update changed the saved row");
 
+    await openSkill("use-of-lane");
     await row.locator("input[value=good]").check();
     await row.locator("[name=rated_on]").fill("2025-04-01");
     await row.locator("[name=notes]").fill("Corrected");
@@ -573,6 +751,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     await progressForm.getByRole("button", { name: "Save progress" }).click();
     await until(() => held.length === 1);
     const sentDuringHold = await page.evaluate(() => window.sent);
+    await openSkill("quick-stop");
     await other.locator("input[value=good]").check();
     await other.locator("[name=rated_on]").fill("2025-06-01");
     await other.getByRole("button", { name: "Update Quick stop" }).click();
@@ -600,6 +779,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       held.push(route);
     });
     const backing = page.locator("#requirement-backing");
+    await openSkill("backing");
     await backing.locator("input[value=fair]").check();
     await backing.locator("[name=rated_on]").fill("2025-07-01");
     await backing.getByRole("button", { name: "Update Backing" }).click();
@@ -614,14 +794,17 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     await other.locator(".clear-rating").click();
     await otherNotes.fill("New draft");
     assert.deepEqual(await alerts(other), changed);
+    await openSkill("use-of-lane");
     await row.locator(".row-save").click();
     await row.locator("[name=notes]").fill("Unsent draft");
     assert.deepEqual(await alerts(row), changed);
     // A queued Clear must still clear after focus moves to the next row.
     const parking = page.locator("#requirement-parking");
+    await openSkill("parking");
     await parking.locator("input[value=bad]").check();
     await parking.locator(".clear-rating").click();
     const following = page.locator("#requirement-following");
+    await openSkill("following");
     await following.locator("input[value=fair]").check();
     await following.locator("[name=rated_on]").fill("2025-07-02");
     await following.getByRole("button", { name: "Update Following" }).click();
@@ -656,6 +839,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
         // save, which does not replace the progress panel, ends it.
         assert.equal(await panel.locator(".milestone-banner").count(), 1, "crossing 10 hours was not celebrated");
         // A save that is rejected or never arrives keeps the earned banner.
+        await openSkill("quick-stop");
         await other.locator("[name=notes]").fill("After the celebration");
         await page.route("**/requirements/quick-stop", (route) =>
           route.fulfill({ status: 400, contentType: "text/plain; charset=utf-8", body: "Rejected\n" }),
@@ -709,6 +893,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     // on the same date keep their sheet order.
     const master = async (key, title, date) => {
       const form = page.locator("#requirement-" + key);
+      await openSkill(key);
       await form.locator("input[value=good]").check();
       await form.locator("[name=rated_on]").fill(date);
       await update(form, title);
@@ -723,6 +908,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
 
     // A save made while the view is on re-sorts it without resetting it.
     const quickStop = page.locator("#requirement-quick-stop");
+    await openSkill("quick-stop");
     await quickStop.locator("[name=rated_on]").fill("2025-09-01");
     await update(quickStop, "Quick stop");
     assert.deepEqual(await shownSkills(), ["quick-stop", "backing", "following"]);

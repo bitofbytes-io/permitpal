@@ -154,3 +154,46 @@ func TestApplyConcurrentStartups(t *testing.T) {
 	}
 	testdb.RequireAllApplied(t, pool)
 }
+
+func TestMinuteUpgradePreservesJournalAndPreviousWriter(t *testing.T) {
+	pool := testdb.NewEmpty(t)
+	ctx := t.Context()
+	if err := applyIsolated(t, ctx, pool, migrationFS(t, 8)); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into drivers (username,display_name) values ('minute','Minute');
+		insert into app_profile (driver_id, total_hours, night_hours, permit_issue_date, road_test_date)
+		select id, 12.7, 3.1, '2025-02-01','2026-04-10' from drivers where username='minute';
+		insert into hour_entries (driver_id, recorded_at, recorded_on, total_tenths, night_tenths)
+		select id, '2026-01-01', null, 92, 21 from drivers where username='minute';
+		insert into hour_entries (driver_id, recorded_at, recorded_on, total_tenths, night_tenths)
+		select id, '2026-01-07', '2026-01-07', 127, 31 from drivers where username='minute'`)
+	if err := applyIsolated(t, ctx, pool, migrationFS(t, 9)); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := pool.QueryRow(ctx, `select total_hours=12.7 and night_hours=3.1 and total_extra_minutes=0 and night_extra_minutes=0
+		and permit_issue_date='2025-02-01' and road_test_date='2026-04-10'
+		from app_profile join drivers on drivers.id=driver_id where username='minute'`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("profile changed during upgrade: %v", err)
+	}
+	// One precise entry, followed by an old replica adding a half hour.
+	exec(`insert into hour_entries (driver_id, recorded_at, recorded_on, total_tenths, night_tenths, total_extra_minutes, night_extra_minutes)
+		select id, '2026-01-12', '2026-01-12', 127, 31, 5, 2 from drivers where username='minute';
+		update app_profile set total_extra_minutes=5,night_extra_minutes=2 where driver_id=(select id from drivers where username='minute');
+		insert into hour_entries (driver_id, recorded_at, recorded_on, total_tenths, night_tenths)
+		select id, '2026-01-19', '2026-01-19', 132, 31 from drivers where username='minute';
+		update app_profile set total_hours=13.2 where driver_id=(select id from drivers where username='minute')`)
+	if err := pool.QueryRow(ctx, `select array_agg(total_tenths*6+total_extra_minutes order by e.id)=array[552,762,767,797]
+		and array_agg(night_tenths*6+night_extra_minutes order by e.id)=array[126,186,188,188]
+		and array_agg(recorded_on order by e.id)=array[null,'2026-01-07','2026-01-12','2026-01-19']::date[]
+		from hour_entries e join drivers d on d.id=e.driver_id where username='minute'`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("journal lost minutes or dates: %v", err)
+	}
+}
