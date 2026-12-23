@@ -159,7 +159,8 @@ func TestSessionGenerations(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: "session", Value: base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + manager.sign(payload)})
 		return req
 	}
-	issued := func(generation int64) (string, *http.Request) {
+	checkIssued := func(generation int64) (string, *http.Request) {
+		t.Helper()
 		rec := httptest.NewRecorder()
 		manager.SetSession(rec, "aiden", generation)
 		cookie := rec.Result().Cookies()[0]
@@ -169,23 +170,22 @@ func TestSessionGenerations(t *testing.T) {
 		}
 		req := httptest.NewRequest("GET", "/", nil)
 		req.AddCookie(cookie)
+		if want := fmt.Sprintf("aiden:%d:%d", cookie.Expires.Unix(), generation); string(payload) != want {
+			t.Fatalf("issued payload %q, want %q", payload, want)
+		}
+		if session, ok := manager.Session(req); !ok || session != (Session{Username: "aiden", Generation: generation}) {
+			t.Fatalf("generation %d cookie: session=%+v ok=%v", generation, session, ok)
+		}
 		return string(payload), req
 	}
 
-	// Cookies from before generations are username:expires and count as generation 0.
+	// Existing username:expires cookies count as generation 0.
 	if session, ok := manager.Session(signed(fmt.Sprintf("aiden:%d", expires))); !ok || session != (Session{Username: "aiden"}) {
 		t.Fatalf("old-format cookie: session=%+v ok=%v", session, ok)
 	}
-	// Generation 0 is still issued in that format, so the previous release accepts it.
-	if payload, req := issued(0); strings.Count(payload, ":") != 1 {
-		t.Fatalf("generation 0 payload %q is not username:expires", payload)
-	} else if session, ok := manager.Session(req); !ok || session.Generation != 0 {
-		t.Fatalf("generation 0 cookie: session=%+v ok=%v", session, ok)
-	}
-	payload, req := issued(7)
-	if session, ok := manager.Session(req); !ok || session != (Session{Username: "aiden", Generation: 7}) || !strings.HasSuffix(payload, ":7") {
-		t.Fatalf("generation 7 cookie %q: session=%+v ok=%v", payload, session, ok)
-	}
+	checkIssued(0)
+	payload, req := checkIssued(7)
+
 	// Raising the generation without re-signing is rejected.
 	forged := req.Clone(req.Context())
 	cookie, _ := req.Cookie("session")
