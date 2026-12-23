@@ -49,6 +49,7 @@ func TestAuthenticatedDashboardAndNativeUpdates(t *testing.T) {
 	}
 
 	progress := url.Values{
+		"base_total": {"0"}, "base_night": {"0"}, "base_entries": {"0"},
 		"total_hours":        {"42.5"},
 		"night_hours":        {"8.5"},
 		"permit_issue_date":  {"2025-10-18"},
@@ -62,7 +63,9 @@ func TestAuthenticatedDashboardAndNativeUpdates(t *testing.T) {
 
 	// An older form can omit fields. Its retry page needs the saved defaults
 	// for those fields, without substituting query values or losing the draft.
-	res = doPostForm(t, client, ts.URL+"/profile?night_hours=0", url.Values{"total_hours": {"bad value"}})
+	res = doPostForm(t, client, ts.URL+"/profile?night_hours=0", url.Values{
+		"total_hours": {"bad value"}, "base_total": {"42.5"}, "base_night": {"8.5"}, "base_entries": {"1"},
+	})
 	retry := readBody(t, res)
 	if res.StatusCode != http.StatusBadRequest || !strings.Contains(retry, `value="bad value"`) || !strings.Contains(retry, `value="8.5"`) || !strings.Contains(retry, `value="2025-10-18"`) {
 		t.Fatalf("progress retry missing draft or saved defaults: %s", retry)

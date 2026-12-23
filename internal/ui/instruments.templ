@@ -39,17 +39,19 @@ templ stepper(label, name string, night bool) {
 	</div>
 }
 
-templ hourBaseline(profile model.Profile) {
-	<input type="hidden" name="base_total" value={ model.FormatHours(profile.TotalHours) }/>
-	<input type="hidden" name="base_night" value={ model.FormatHours(profile.NightHours) }/>
-	<input type="hidden" name="base_entries" value={ strconv.Itoa(len(profile.HourEntries)) }/>
+// Keep a rejected draft tied to its original snapshot, even if another
+// tab added a drive before the validation error was rendered.
+templ hourBaseline(profile model.Profile, form FormState) {
+	<input type="hidden" name="base_total" value={ form.value("base_total", model.FormatHours(profile.TotalHours)) }/>
+	<input type="hidden" name="base_night" value={ form.value("base_night", model.FormatHours(profile.NightHours)) }/>
+	<input type="hidden" name="base_entries" value={ form.value("base_entries", strconv.Itoa(len(profile.HourEntries))) }/>
 }
 
 templ quickEntry(d model.Dashboard, savedMessage string) {
 	{{ used := model.WeeklyHourCap - d.LastDrive.RemainingHours }}
 	<form id="drive-form" class="quick" method="post" action="/save/drive" hx-post="/save/drive" hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt={ progressControls } data-used={ model.FormatHours(used) } data-cap={ strconv.Itoa(model.WeeklyHourCap) } data-limit={ strconv.Itoa(model.MaxRecordedHours) }>
 		<input type="hidden" name="form_driver" value={ d.Driver.Username }/>
-		@hourBaseline(d.Profile)
+		@hourBaseline(d.Profile, FormState{})
 		if savedMessage != "" {
 			<p class="save-feedback" role="status">{ savedMessage }</p>
 		}

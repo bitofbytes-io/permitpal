@@ -679,10 +679,27 @@ function start(THREE) {
       1,
     ],
   };
+  // Reuse the closest scene for the original checklist. Keep the stored key
+  // for ratings, labels, bookmarks and edits, even when the scene differs.
+  const legacyScenes = new Map([
+    ["starting-the-car", "starts"],
+    ["posture", "use-of-controls"],
+    ["forward-movement", "following"],
+    ["yield-caution-lights", "use-of-brake"],
+    ["lane-changes", "use-of-lane"],
+    ["turn-lanes", "right-turns"],
+    ["left-right-turns", "left-turns"],
+    ["three-point-turn", "turn-about"],
+    ["driver-courtesy", "attention"],
+  ]);
   const initialState = document.getElementById("town-state");
+  // A skill without a scene is still editable in the checklist.
+  const scenes = JSON.parse(initialState.dataset.town).skills
+    .map(({ key, title }) => ({ key, title, sceneKey: legacyScenes.get(key) ?? key }))
+    .filter(({ sceneKey }) => Object.hasOwn(ACTS, sceneKey));
   const picks = [],
-    cars = JSON.parse(initialState.dataset.town).skills.map(({ key, title }, n) => {
-      const [kind, i, j, K, brake, turn = 0] = ACTS[key],
+    cars = scenes.map(({ key, title, sceneKey }, n) => {
+      const [kind, i, j, K, brake, turn = 0] = ACTS[sceneKey],
         g = new THREE.Group(),
         c = car("#fff");
       g.position.set(node(i) + (kind === "h" ? 10 : 0), 0.06, node(j) + (kind === "v" ? 10 : 0));
@@ -700,7 +717,7 @@ function start(THREE) {
         kind,
         T: K[K.length - 1][0] + 0.5,
         phase: rnd() * 6,
-        onHill: key.endsWith("grade"),
+        onHill: sceneKey.endsWith("grade"),
         at: new V3(),
       };
       const pick = new THREE.Mesh(box(5, 4, 3.6), new THREE.MeshBasicMaterial({ visible: false }));
@@ -740,7 +757,7 @@ function start(THREE) {
         }
         prop(G);
       }
-      if (key === "stop-signs") {
+      if (sceneKey === "stop-signs") {
         const s = cyl(0.75, 0.75, 0.14, 8);
         s.rotateZ(Math.PI / 2);
         s.rotateX(Math.PI / 8);
@@ -755,7 +772,7 @@ function start(THREE) {
         );
         prop([[box(0.45, 0.06, 2.9), "#fff", -3.4, 0.08, L]]);
       }
-      if (key === "traffic-lights") {
+      if (sceneKey === "traffic-lights") {
         prop(
           [
             [cyl(0.12, 0.14, 5.2, 7), "#2b2047", 0, 2.6, 4.2],
@@ -777,7 +794,7 @@ function start(THREE) {
         });
         prop([[box(0.45, 0.06, 2.9), "#fff", -3.6, 0.08, L]]);
       }
-      if (key === "attention") {
+      if (sceneKey === "attention") {
         prop(Array.from({ length: 6 }, (_, q) => [box(2, 0.06, 0.55), "#fff", 0.6, 0.08, -2.75 + q * 1.1]));
         o.walker = prop(
           [
@@ -787,22 +804,22 @@ function start(THREE) {
           0.6,
         );
       }
-      if (key === "following") {
+      if (sceneKey === "following") {
         o.lead = car("#ffb3c1");
         g.add(o.lead.g);
       }
-      if (key === "parking")
+      if (sceneKey === "parking")
         for (const x of [3.9, -4.5]) {
           const p = car(x > 0 ? "#ffb3c1" : "#d9d0ea");
           p.g.position.set(x, 0, 2.55);
           g.add(p.g);
         }
-      if (key === "backing")
+      if (sceneKey === "backing")
         prop([
           [cyl(0.05, 0.3, 0.8, 8), "#ff7a1a", -6.6, 0.4, 2.9],
           [cyl(0.05, 0.3, 0.8, 8), "#ff7a1a", -6.6, 0.4, 0.3],
         ]);
-      if (key === "use-of-lane") prop([[box(12, 0.06, 0.22), "#ffd15c", 0, 0.06, -3.05]]);
+      if (sceneKey === "use-of-lane") prop([[box(12, 0.06, 0.22), "#ffd15c", 0, 0.06, -3.05]]);
       o.ring = add(
         new THREE.RingGeometry(2.1, 2.6, 28),
         new THREE.MeshBasicMaterial({ color: "#ff3d28", side: 2 }),
@@ -947,8 +964,9 @@ function start(THREE) {
       b.body.geometry = state.houses[i] === "n" ? b.nite : b.day;
     });
     lamps.forEach((lamp, i) => (lamp.lit = clamp((state.night - i * 60) / 60)));
-    cars.forEach((o, i) => {
-      const rating = state.skills[i].rating;
+    const ratings = new Map(state.skills.map(({ key, rating }) => [key, rating]));
+    cars.forEach((o) => {
+      const rating = ratings.get(o.key) ?? "not_rated";
       o.rating = rating === "not_rated" ? "" : rating;
       o.c.paintM.color.set(tint[o.rating]);
     });

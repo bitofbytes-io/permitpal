@@ -51,7 +51,9 @@ func TestSeparateLoginsAndInvalidCredentials(t *testing.T) {
 	if !strings.Contains(body, "Welcome back, Aiden!") || !strings.Contains(body, "0.0 total hours") || strings.Count(body, `class="row-number"`) != 17 {
 		t.Fatal("Aiden should have a fresh 17-skill tracker")
 	}
-	closeBody(t, doPostForm(t, client, ts.URL+"/profile", url.Values{"total_hours": {"20"}, "night_hours": {"2"}}))
+	closeBody(t, doPostForm(t, client, ts.URL+"/profile", url.Values{
+		"total_hours": {"20"}, "night_hours": {"2"}, "base_total": {"0"}, "base_night": {"0"}, "base_entries": {"0"},
+	}))
 	closeBody(t, doPostForm(t, client, ts.URL+"/logout", nil))
 	body = signIn(t, client, ts.URL, "caleb")
 	if !strings.Contains(body, "Welcome back, Caleb!") || !strings.Contains(body, "56.0 total hours") || !strings.Contains(body, "8.0 night hours") {

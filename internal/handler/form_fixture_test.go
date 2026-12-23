@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,7 @@ func newFormFixture(t *testing.T, backend string, now time.Time, loc *time.Locat
 	handler.now = func() time.Time { return f.now }
 	router.Get("/", handler.Dashboard)
 	router.Post("/profile", handler.UpdateProfile)
+	router.Post("/save/profile", handler.UpdateProfile)
 	router.Post("/save/drive", handler.AddDrive)
 	router.Post("/requirements/{key}", handler.UpdateRequirement)
 	return f
@@ -103,8 +105,18 @@ func (f *formFixture) requireRejected(t *testing.T, path string, form url.Values
 	}
 }
 
-func profileForm(total, night, permit string) url.Values {
-	return url.Values{"total_hours": {total}, "night_hours": {night}, "permit_issue_date": {permit}}
+func (f *formFixture) profileForm(t *testing.T, total, night, permit string) url.Values {
+	t.Helper()
+	return f.withBaseline(t, url.Values{"total_hours": {total}, "night_hours": {night}, "permit_issue_date": {permit}})
+}
+
+func (f *formFixture) withBaseline(t *testing.T, form url.Values) url.Values {
+	t.Helper()
+	p := f.load(t).Profile
+	form.Set("base_total", model.FormatHours(p.TotalHours))
+	form.Set("base_night", model.FormatHours(p.NightHours))
+	form.Set("base_entries", strconv.Itoa(len(p.HourEntries)))
+	return form
 }
 
 func (f *formFixture) concurrentSaves(t *testing.T, paths []string, form url.Values) []string {
@@ -127,14 +139,14 @@ func (f *formFixture) concurrentSaves(t *testing.T, paths []string, form url.Val
 func TestPartialPostsPreserveStoredProgress(t *testing.T) {
 	forEachBackend(t, func(t *testing.T, backend string) {
 		f := newFormFixture(t, backend, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), time.UTC)
-		form := profileForm("15", "2", "2026-01-15")
+		form := f.profileForm(t, "15", "2", "2026-01-15")
 		form.Set("road_test_date", "2027-01-01")
 		f.save(t, "/profile", form)
-		f.requireRejected(t, "/profile", nil, "Total hours")
-		f.requireRejected(t, "/profile?total_hours=1&night_hours=0", url.Values{"road_test_date": {""}}, "Total hours")
-		f.requireRejected(t, "/profile", url.Values{"total_hours": {"1"}}, "Night hours")
+		f.requireRejected(t, "/profile", f.withBaseline(t, url.Values{}), "Total hours")
+		f.requireRejected(t, "/profile?total_hours=1&night_hours=0", f.withBaseline(t, url.Values{"road_test_date": {""}}), "Total hours")
+		f.requireRejected(t, "/profile", f.withBaseline(t, url.Values{"total_hours": {"1"}}), "Night hours")
 		f.requireRejected(t, "/profile", url.Values{"total_hours": {"1", "2"}, "night_hours": {"0"}}, "")
-		f.save(t, "/profile?road_test_date=bad&permit_issue_date=bad", url.Values{"total_hours": {"15"}, "night_hours": {"2"}})
+		f.save(t, "/profile?road_test_date=bad&permit_issue_date=bad", f.withBaseline(t, url.Values{"total_hours": {"15"}, "night_hours": {"2"}}))
 		p := f.load(t).Profile
 		if model.DateValue(p.PermitIssueDate) != "2026-01-15" || model.DateValue(p.RoadTestDate) != "2027-01-01" || len(p.HourEntries) != 1 {
 			t.Fatalf("omitted dates or journal changed: %+v", p)
@@ -163,7 +175,7 @@ func TestAddDrive(t *testing.T) {
 	const path = "/save/drive"
 	forEachBackend(t, func(t *testing.T, backend string) {
 		f := newFormFixture(t, backend, time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC), time.UTC)
-		initial := profileForm("9.3", "1.7", "2025-09-15")
+		initial := f.profileForm(t, "9.3", "1.7", "2025-09-15")
 		initial.Set("road_test_date", "2026-10-15")
 		f.save(t, "/profile", initial)
 		drive := url.Values{
@@ -211,7 +223,7 @@ func TestAddDrive(t *testing.T) {
 		}
 		// A correction can restore the same totals. A retry of the old
 		// quick add must not undo it, even with an identical timestamp.
-		f.save(t, "/profile", initial)
+		f.save(t, "/profile", f.withBaseline(t, initial))
 		f.requireRejected(t, path, drive, "hours changed")
 		drive.Set("base_entries", "3")
 		f.save(t, path, drive)
@@ -221,7 +233,7 @@ func TestAddDrive(t *testing.T) {
 func TestMinuteDrivesAndCorrections(t *testing.T) {
 	forEachBackend(t, func(t *testing.T, backend string) {
 		f := newFormFixture(t, backend, time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC), time.UTC)
-		f.save(t, "/profile", profileForm("9.3", "1.7", "2025-09-15"))
+		f.save(t, "/profile", f.profileForm(t, "9.3", "1.7", "2025-09-15"))
 		drive := url.Values{
 			"form_driver": {"aiden"}, "base_total": {"9.3"}, "base_night": {"1.7"},
 			"base_entries": {"1"}, "add_day": {"0:45"}, "add_night": {"0:17"},
@@ -240,7 +252,7 @@ func TestMinuteDrivesAndCorrections(t *testing.T) {
 		if c := model.CreditHours(got); c.TotalHours != 10 || c.NightHours != model.Hours(119) || !model.WeeklyCreditChart(c, f.now).Weeks[model.ChartWeeks-1].Capped {
 			t.Fatalf("credit=%+v", c)
 		}
-		dates := profileForm("10:20", "1:59", "2025-09-14")
+		dates := f.profileForm(t, "10:20", "1:59", "2025-09-14")
 		dates.Set("base_entries", "1")
 		dates.Set("base_total", "9.3")
 		dates.Set("base_night", "1.7")
@@ -263,7 +275,7 @@ func TestMinuteDrivesAndCorrections(t *testing.T) {
 		if c := model.CreditHours(f.load(t).Profile); c.TotalHours != model.Hours(601) || c.NightHours != 2 {
 			t.Fatalf("single night minute in new week: %+v", c)
 		}
-		f.save(t, "/profile", profileForm("10:20", "1:59", "2025-09-14"))
+		f.save(t, "/profile", f.profileForm(t, "10:20", "1:59", "2025-09-14"))
 		if c := model.CreditHours(f.load(t).Profile); c.TotalHours != 10 || c.NightHours != model.Hours(119) {
 			t.Fatalf("minute correction=%+v", c)
 		}

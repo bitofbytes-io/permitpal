@@ -41,7 +41,7 @@ func TestTownUpdates(t *testing.T) {
 			"base_entries": {"0"}, "add_day": {"10"}, "add_night": {"1.5"},
 		}
 		check(f.save(t, "/save/drive", drive), "ddddddddnn", "not_rated", 600, 90, true, true)
-		check(f.save(t, "/profile", profileForm("2.5", "0.5", "")), "ddn", "not_rated", 150, 30, false, true)
+		check(f.save(t, "/profile", f.profileForm(t, "2.5", "0.5", "")), "ddn", "not_rated", 150, 30, false, true)
 		check(f.save(t, "/requirements/quick-stop", url.Values{"rating": {"good"}}), "ddn", "good", 150, 30, false, true)
 	})
 }

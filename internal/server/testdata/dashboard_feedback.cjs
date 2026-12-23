@@ -5,7 +5,7 @@
 const assert = require("node:assert/strict");
 const { chromium } = require(process.env.PERMITPAL_PLAYWRIGHT_MODULE);
 
-const [, , baseURL, scenario = "save-feedback"] = process.argv;
+const [, , baseURL, scenario = "save-feedback", driver = "aiden"] = process.argv;
 
 // countRequests counts sent requests in window.sent as they are sent, and
 // finished ones in window.loaded, a task after every load listener the page
@@ -81,7 +81,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
 
     await page.goto(baseURL + "/login");
     const username = page.getByLabel("Username");
-    await username.fill("aiden");
+    await username.fill(driver);
     // Simulate a focusable password-manager control inserted after Username.
     await username.evaluate((el) => el.after(document.createElement("button")));
     await username.press("Tab");
@@ -95,7 +95,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     page.on("request", (request) => {
       if (request.method() !== "POST") return;
       const path = new URL(request.url()).pathname;
-      if (!path.startsWith("/save/") || new URLSearchParams(request.postData()).get("form_driver") !== "aiden") {
+      if (!path.startsWith("/save/") || new URLSearchParams(request.postData()).get("form_driver") !== driver) {
         problems.push("Unguarded dashboard save to " + path);
       }
     });
@@ -111,6 +111,24 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     const waitTown = (name, value) => page.waitForFunction(
       ([key, expected]) => document.getElementById("town").dataset[key] === expected, [name, String(value)],
     );
+    if (scenario === "original-checklist") {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await waitTown("ready", true);
+      assert.ok(await town.locator("canvas").isVisible());
+      const rows = page.locator(".checklist-row");
+      const ids = await rows.evaluateAll(rows => rows.map(row => row.id));
+      assert.equal(ids.length, 13);
+      assert.ok(ids.includes("requirement-starting-the-car"));
+      for (const id of ids) {
+        const key = id.slice("requirement-".length);
+        await page.locator("#" + id + " .skill-link").click();
+        await waitTown("selected", key);
+        assert.equal(await page.locator("#edit-skill").getAttribute("href"), "#" + id);
+        assert.equal(await page.locator("#" + id).getAttribute("action"), "/save/requirements/" + key);
+      }
+      assert.deepEqual(problems, []);
+      return;
+    }
     if (scenario === "fallback") {
       // Both failures still allow real, guarded saves through the same queue.
       await page.route("**/static/town.js", route => route.fulfill({ status: 404 }));
@@ -422,7 +440,10 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.equal(await page.locator("#night_hours").inputValue(), "61.5");
       assert.equal(await page.locator("#road_test_date").isDisabled(), true);
       const appointment = await page.request.post(baseURL + "/save/profile", {
-        form: { form_driver: "aiden", total_hours: "61", night_hours: "21", road_test_date: "2028-03-15" },
+        form: {
+          form_driver: "aiden", total_hours: "61", night_hours: "21", road_test_date: "2028-03-15",
+          base_total: "61", base_night: "21", base_entries: "4",
+        },
         maxRedirects: 0,
       });
       assert.equal(appointment.status(), 303);

@@ -83,6 +83,13 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 	if !readDashboardForm(w, r, driver) {
 		return
 	}
+	// A pre-upgrade form cannot distinguish a date edit from a correction
+	// that would discard newer drives or the minutes it could not display.
+	base := hourBaseline(r)
+	if base == nil {
+		http.Error(w, "Reload the dashboard before editing your totals.", http.StatusBadRequest)
+		return
+	}
 	totalHours, err := parseHours(r.PostForm.Get("total_hours"))
 	if err != nil {
 		h.rejectSave(w, r, fmt.Sprintf("Total hours must be a number from 0 to %d. Use H:MM or one decimal place", model.MaxRecordedHours))
@@ -117,27 +124,20 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 	}
 
 	change := model.ProfileChange{
-		TotalHours: totalHours, NightHours: nightHours,
+		TotalHours: totalHours, NightHours: nightHours, ExpectedHours: base,
 		PermitIssueDate: permitIssueDate, KeepPermitIssueDate: !r.PostForm.Has("permit_issue_date"),
 		RoadTestDate: roadTestDate, KeepRoadTestDate: !r.PostForm.Has("road_test_date"),
-	}
-	// A stale date edit must not replace a drive saved in another tab.
-	// Previous versions of the totals form did not send a baseline.
-	if r.PostForm.Has("base_entries") || r.PostForm.Has("base_total") || r.PostForm.Has("base_night") {
-		change.ExpectedHours = hourBaseline(r)
-		if change.ExpectedHours == nil {
-			http.Error(w, "Reload the dashboard before editing your totals.", http.StatusBadRequest)
-			return
-		}
 	}
 	h.saveProfile(w, r, driver, change, recordedAt)
 }
 
+// A stored balance from before migration 005 can have more night than total
+// hours. Allow it for comparison so the totals editor can repair it.
 func hourBaseline(r *http.Request) *model.RecordedHours {
 	entries, err := strconv.Atoi(r.PostForm.Get("base_entries"))
 	total, totalErr := parseHours(r.PostForm.Get("base_total"))
 	night, nightErr := parseHours(r.PostForm.Get("base_night"))
-	if err != nil || entries < 0 || totalErr != nil || nightErr != nil || night > total {
+	if err != nil || entries < 0 || totalErr != nil || nightErr != nil {
 		return nil
 	}
 	return &model.RecordedHours{Total: total, Night: night, Entries: entries}
@@ -153,6 +153,10 @@ func (h *DashboardHandler) AddDrive(w http.ResponseWriter, r *http.Request) {
 	base := hourBaseline(r)
 	if base == nil {
 		http.Error(w, "Reload the dashboard before adding time.", http.StatusBadRequest)
+		return
+	}
+	if base.Night > base.Total {
+		http.Error(w, "Correct night hours in Edit current totals before adding time.", http.StatusBadRequest)
 		return
 	}
 	daytime, dayErr := parseHours(r.PostForm.Get("add_day"))

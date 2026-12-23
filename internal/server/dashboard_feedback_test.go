@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -43,23 +44,39 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 				if scenario.setup != nil {
 					scenario.setup(t, app)
 				}
-				scenario.check(t, runDashboardScenario(t, app, scenario.name))
+				scenario.check(t, runDashboardScenario(t, app, scenario.name, "aiden"))
 			})
 		}
 	}
+	t.Run("postgres/original-checklist", func(t *testing.T) {
+		app := newTestApp(t)
+		app.store = repository.NewPostgresStore(testdb.NewWithLegacyData(t))
+		driver, err := app.store.DriverByUsername(t.Context(), "caleb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, err := app.store.GetTracker(t.Context(), driver.ID)
+		if err != nil || len(before.Requirements) != 13 {
+			t.Fatalf("expected original tracker, got %d skills, err=%v", len(before.Requirements), err)
+		}
+		after := runDashboardScenario(t, app, "original-checklist", "caleb")
+		if !reflect.DeepEqual(before, after) {
+			t.Fatal("opening the town or selecting a car changed the original tracker")
+		}
+	})
 }
 
-func runDashboardScenario(t *testing.T, app *Server, scenario string) model.Tracker {
+func runDashboardScenario(t *testing.T, app *Server, scenario, username string) model.Tracker {
 	t.Helper()
 	ts := httptest.NewServer(app.Router())
 	defer ts.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "node", "internal/server/testdata/dashboard_feedback.cjs", ts.URL, scenario).CombinedOutput()
+	output, err := exec.CommandContext(ctx, "node", "internal/server/testdata/dashboard_feedback.cjs", ts.URL, scenario, username).CombinedOutput()
 	if err != nil {
 		t.Fatalf("browser check failed: %v\n%s", err, output)
 	}
-	driver, err := app.store.DriverByUsername(ctx, "aiden")
+	driver, err := app.store.DriverByUsername(ctx, username)
 	if err != nil {
 		t.Fatal(err)
 	}

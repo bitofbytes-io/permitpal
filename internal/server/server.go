@@ -82,7 +82,7 @@ func (s *Server) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RequireAuth(authManager, s.store))
 		r.Get("/", dashboardHandler.Dashboard)
-		// Keep already-open dashboards working through the rollout.
+		// Old totals forms need a reload to obtain a baseline.
 		r.Post("/profile", dashboardHandler.UpdateProfile)
 		r.Post("/requirements/{key}", dashboardHandler.UpdateRequirement)
 		// New forms use these routes with and without htmx. A previous replica

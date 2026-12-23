@@ -14,7 +14,7 @@ func TestRoadTestAppointmentOnDashboard(t *testing.T) {
 		now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.Local)
 		f := newFormFixture(t, backend, now, time.Local)
 		form := func(permit, appointment, total, night string) url.Values {
-			values := profileForm(total, night, permit)
+			values := f.profileForm(t, total, night, permit)
 			values.Set("road_test_date", appointment)
 			return values
 		}
@@ -38,7 +38,7 @@ func TestRoadTestAppointmentOnDashboard(t *testing.T) {
 		}
 
 		// A form from before the field existed leaves the appointment alone.
-		f.save(t, "/profile", profileForm("13", "2.0", "2026-06-01"))
+		f.save(t, "/profile", f.profileForm(t, "13", "2.0", "2026-06-01"))
 		if stored := f.load(t).Profile; model.DateValue(stored.RoadTestDate) != "2026-12-01" || stored.TotalHours != 13 {
 			t.Fatalf("stored profile = %+v", stored)
 		}

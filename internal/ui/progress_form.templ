@@ -12,7 +12,7 @@ templ ProgressForm(profile model.Profile, form FormState) {
 	{{ savePath := "/save/profile" }}
 	<form id="progress-form" class="progress-form" method="post" action={ savePath } hx-post={ savePath } hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt={ progressControls }>
 		<input type="hidden" name="form_driver" value={ form.Username }/>
-		@hourBaseline(profile)
+		@hourBaseline(profile, form)
 		@hourInput("total_hours", "Total hours", form.value("total_hours", model.FormatHours(profile.TotalHours)))
 		@hourInput("night_hours", "Night hours", form.value("night_hours", model.FormatHours(profile.NightHours)))
 		<p class="duration-hint">Use hours and minutes (1:45) or decimal hours (1.5).</p>
