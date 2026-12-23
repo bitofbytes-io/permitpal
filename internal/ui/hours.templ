@@ -185,6 +185,7 @@ templ ReadyEstimateSign(dashboard model.Dashboard, outOfBand bool) {
 // card (credited hours changed), and the countdown, which follows the permit
 // issue date.
 templ ProfileUpdate(dashboard model.Dashboard) {
+	@TownState(dashboard, true)
 	@ProgressPanel(dashboard, "Progress saved")
 	@RoadTestReadinessCard(dashboard, true)
 	@WhatsLeft(dashboard, true)

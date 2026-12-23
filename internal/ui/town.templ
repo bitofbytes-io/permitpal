@@ -1,0 +1,11 @@
+package ui
+
+import "github.com/drywaters/permitpal/internal/model"
+
+templ TownState(d model.Dashboard, outOfBand bool) {
+	<div id="town-state" hidden data-town={ templ.JSONString(townData(d)) }
+		if outOfBand {
+			hx-swap-oob="outerHTML"
+		}
+	></div>
+}

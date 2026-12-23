@@ -73,6 +73,7 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 }
 
 templ RequirementUpdate(req model.Requirement, dashboard model.Dashboard) {
+	@TownState(dashboard, true)
 	@RequirementRow(req, "Saved", FormState{Username: dashboard.Driver.Username})
 	@PracticeFocus(dashboard, true)
 	@practiceSummary(dashboard, true)

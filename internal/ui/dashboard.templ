@@ -47,6 +47,7 @@ templ DashboardPage(dashboard model.Dashboard) {
 				</div>
 			</header>
 			<main class="shell">
+				@TownState(dashboard, false)
 				@ProgressPanel(dashboard, "")
 				<section id="skills" class="chapter" aria-labelledby="checklist-heading">
 					@PracticeFocus(dashboard, false)
