@@ -27,6 +27,7 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 		check func(*testing.T, model.Tracker)
 	}{
 		{name: "save-feedback", check: checkSavedFeedback},
+		{name: "instruments", check: checkDrive},
 		{name: "cumulative-limit", setup: seedLastWeekHours, check: checkCumulativeHours},
 	}
 	for _, backend := range []string{"memory", "postgres"} {
@@ -118,5 +119,12 @@ func TestDashboardScriptIsServedAsJavaScript(t *testing.T) {
 	// What the script does is covered by TestDashboardSaveFeedbackInBrowser.
 	if body == "" {
 		t.Fatal("dashboard.js is empty")
+	}
+}
+
+func checkDrive(t *testing.T, tracker model.Tracker) {
+	p := tracker.Profile
+	if p.TotalHours != 2 || p.NightHours != 1 || len(p.HourEntries) != 2 {
+		t.Fatalf("expected two quick entries, got %+v", p)
 	}
 }

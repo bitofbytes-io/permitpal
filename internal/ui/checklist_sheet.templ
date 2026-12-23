@@ -2,13 +2,12 @@ package ui
 
 import "github.com/drywaters/permitpal/internal/model"
 
-// ChecklistSheet is the clipboard of road-test skills with its order toggle.
+// ChecklistSheet keeps the driver’s saved skills in road-test or mastery order.
 // Rows live in checklist.templ and the toggle script in static/dashboard.js.
 templ ChecklistSheet(dashboard model.Dashboard) {
-	<div class="clipboard-shell">
-		<div class="clipboard-clip" aria-hidden="true"></div>
+	<div class="skills-sheet">
 		<div class="sheet-title">
-			<h1 id="checklist-heading">Road Test Skill Checklist</h1>
+			<h2 id="checklist-heading">Road Test Skill Checklist</h2>
 		</div>
 		<div class="checklist-toolbar" role="group" aria-label="Checklist order">
 			<button type="button" class="is-selected" data-checklist-view="sheet" aria-pressed="true">All skills</button>
@@ -25,16 +24,6 @@ templ ChecklistSheet(dashboard model.Dashboard) {
 
 templ RequirementTable(requirements []model.Requirement, form FormState) {
 	<div class="checklist-table" aria-label="Driving skills">
-		<div class="checklist-head" role="row">
-			<span>#</span>
-			<span>Skill</span>
-			<span>Bad</span>
-			<span>Fair</span>
-			<span>Good</span>
-			<span>Last rated</span>
-			<span>Notes</span>
-			<span class="save-column">OK</span>
-		</div>
 		for _, req := range requirements {
 			@RequirementRow(req, "", form)
 		}

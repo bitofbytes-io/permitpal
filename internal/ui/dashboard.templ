@@ -2,70 +2,85 @@ package ui
 
 import "github.com/drywaters/permitpal/internal/model"
 
-// DashboardPage is the signed-in page. Each section lives in its own file:
-// hours.templ, readiness.templ, practice.templ, whatsleft.templ,
-// progress_form.templ, checklist_sheet.templ and checklist.templ, with the page
-// script in static/dashboard.js.
+templ brand() {
+	<span class="brand">
+		<img src="/static/icons/favicon.svg" width="31" height="31" alt=""/>
+		PermitPal
+	</span>
+}
+
+templ arrow() {
+	<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"></path></svg>
+}
+
 templ DashboardPage(dashboard model.Dashboard) {
 	<!DOCTYPE html>
 	<html lang="en">
 		@pageHead("PermitPal Dashboard") {
 			<script src="/static/dashboard.js" defer></script>
+			<script src="/static/instruments.js" defer></script>
 		}
 		<body>
-			<header class="dash-header">
-				<a class="dash-brand" href="/" aria-label="PermitPal home">
-					<span class="car-mark" aria-hidden="true"><span></span></span>
-					<strong>PermitPal</strong>
-				</a>
-				<div class="lane-divider" aria-hidden="true"></div>
-				<div class="welcome">Welcome back, { dashboard.Driver.DisplayName }!</div>
-				<form method="post" action="/logout">
-					<button class="logout-button" type="submit">Logout</button>
-				</form>
+			<header class="top">
+				<div class="shell">
+					<a href="#today" aria-label="PermitPal home">@brand()</a>
+					<nav aria-label="Main">
+						<a href="#today" aria-current="location">Today</a>
+						<a href="#hours">Hours</a>
+						<a href="#skills">Skills</a>
+						<a href="#road-test">Road test</a>
+					</nav>
+					<details class="account">
+						<summary aria-label={ "Account for " + dashboard.Driver.DisplayName }>
+							<span class="avatar" aria-hidden="true">{ initial(dashboard.Driver.DisplayName) }</span>
+							<span class="driver">{ dashboard.Driver.DisplayName }</span>
+							<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+						</summary>
+						<div class="account-menu">
+							<p>Welcome back, { dashboard.Driver.DisplayName }!</p>
+							<a href="#progress-form">Edit totals and dates</a>
+							<form method="post" action="/logout">
+								<button type="submit">Logout</button>
+							</form>
+						</div>
+					</details>
+				</div>
 			</header>
-			<div class="app-shell">
-				<main>
-					@RoadTestReadinessCard(dashboard, false)
-					@ProgressPanel(dashboard, "")
-					<div class="content-grid">
-						<aside class="dashboard-side" aria-label="Progress controls">
-							<section class="side-panel">
-								<h2>Update progress</h2>
-								@ProgressForm(dashboard.Profile, FormState{Username: dashboard.Driver.Username})
-							</section>
-							@PracticeFocus(dashboard, false)
-							@WhatsLeft(dashboard, false)
-						</aside>
-						<section class="dashboard-main" aria-labelledby="checklist-heading">
-							@ChecklistSheet(dashboard)
-						</section>
+			<main class="shell">
+				@ProgressPanel(dashboard, "")
+				<section id="skills" class="chapter" aria-labelledby="checklist-heading">
+					@PracticeFocus(dashboard, false)
+					@ChecklistSheet(dashboard)
+				</section>
+				<section id="road-test" class="chapter" aria-label="Road test">
+					<div class="section-heading">
+						<h2>Road test</h2>
+						<a href="#road_test_date">Edit dates
+							@arrow()
+						</a>
 					</div>
-					<footer class="encouragement-banner">
-						<div class="road-dashes" aria-hidden="true"></div>
-						<span>Keep practicing</span>
-						<p>You’ve got this. Stay consistent!</p>
-						<div class="checkers" aria-hidden="true"></div>
-					</footer>
-				</main>
-			</div>
+					<div class="test-grid">
+						@WhatsLeft(dashboard, false)
+						@RoadTestReadinessCard(dashboard, false)
+					</div>
+				</section>
+			</main>
+			<footer class="shell">Keep practicing. You’ve got this!</footer>
 		</body>
 	</html>
 }
 
-// SaveError keeps the rejected draft editable without requiring scripts.
 templ SaveError(message string, form templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
-		@pageHead("Check your entry · PermitPal")
+		@pageHead("Check your entry · PermitPal") {
+		}
 		<body>
-			<main class="app-shell">
-				<section class="side-panel save-error">
-					<h1>Check your entry</h1>
-					<p class="form-error" role="alert">{ message }</p>
-					@form
-					<a href="/">Discard edit and return to the dashboard</a>
-				</section>
+			<main class="shell retry">
+				<h1>Check your entry</h1>
+				<p class="form-error" role="alert">{ message }</p>
+				@form
+				<a href="/">Discard edit and return to the dashboard</a>
 			</main>
 		</body>
 	</html>

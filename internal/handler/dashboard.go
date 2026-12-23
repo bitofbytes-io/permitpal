@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -121,13 +122,54 @@ func (h *DashboardHandler) UpdateProfile(w http.ResponseWriter, r *http.Request)
 		PermitIssueDate: permitIssueDate, KeepPermitIssueDate: !r.PostForm.Has("permit_issue_date"),
 		RoadTestDate: roadTestDate, KeepRoadTestDate: !r.PostForm.Has("road_test_date"),
 	}
+	h.saveProfile(w, r, driver, change, recordedAt)
+}
+
+// AddDrive checks the starting totals and journal length so a retry or a stale tab
+// cannot count a drive twice. Date changes belong to the full editor.
+func (h *DashboardHandler) AddDrive(w http.ResponseWriter, r *http.Request) {
+	driver, _ := middleware.DriverFromContext(r.Context())
+	if !readDashboardForm(w, r, driver) {
+		return
+	}
+	entries, err := strconv.Atoi(r.PostForm.Get("base_entries"))
+	if err != nil || entries < 0 {
+		http.Error(w, "Reload the dashboard before adding time.", http.StatusBadRequest)
+		return
+	}
+	total, totalErr := parseHours(r.PostForm.Get("base_total"))
+	night, nightErr := parseHours(r.PostForm.Get("base_night"))
+	daytime, dayErr := parseHours(r.PostForm.Get("add_day"))
+	afterDark, darkErr := parseHours(r.PostForm.Get("add_night"))
+	if totalErr != nil || nightErr != nil || night > total || dayErr != nil || darkErr != nil || daytime+afterDark == 0 {
+		http.Error(w, "Enter driving time with up to one decimal place.", http.StatusBadRequest)
+		return
+	}
+	change := model.ProfileChange{
+		TotalHours:          math.Round((total+daytime+afterDark)*10) / 10,
+		NightHours:          math.Round((night+afterDark)*10) / 10,
+		ExpectedHours:       &model.RecordedHours{Total: total, Night: night, Entries: entries},
+		KeepPermitIssueDate: true, KeepRoadTestDate: true,
+	}
+	if change.TotalHours > model.MaxRecordedHours {
+		http.Error(w, fmt.Sprintf("Total hours cannot exceed %d.", model.MaxRecordedHours), http.StatusBadRequest)
+		return
+	}
+	h.saveProfile(w, r, driver, change, h.localNow())
+}
+
+func (h *DashboardHandler) saveProfile(w http.ResponseWriter, r *http.Request, driver model.Driver, change model.ProfileChange, recordedAt time.Time) {
 	saved, err := h.store.UpdateProfile(r.Context(), driver.ID, change, recordedAt)
+	if errors.Is(err, repository.ErrHoursChanged) {
+		http.Error(w, "Your hours changed. Reload to check your totals before adding time.", http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		middleware.ServerError(w, r, "Unable to save progress", err)
 		return
 	}
 
-	slog.Info("profile updated", "total_hours", totalHours, "night_hours", nightHours,
+	slog.Info("profile updated", "total_hours", saved.Profile.TotalHours, "night_hours", saved.Profile.NightHours,
 		"has_permit_issue_date", saved.Profile.PermitIssueDate != nil, "has_road_test_date", saved.Profile.RoadTestDate != nil)
 	if r.Header.Get("HX-Request") != "true" {
 		http.Redirect(w, r, "/", http.StatusSeeOther)

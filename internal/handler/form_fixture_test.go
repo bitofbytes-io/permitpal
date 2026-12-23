@@ -38,6 +38,7 @@ func newFormFixture(t *testing.T, backend string, now time.Time, loc *time.Locat
 	handler.now = func() time.Time { return f.now }
 	router.Get("/", handler.Dashboard)
 	router.Post("/profile", handler.UpdateProfile)
+	router.Post("/save/drive", handler.AddDrive)
 	router.Post("/requirements/{key}", handler.UpdateRequirement)
 	return f
 }
@@ -155,5 +156,64 @@ func TestPartialPostsPreserveStoredProgress(t *testing.T) {
 		if req := f.load(t).Requirements[0]; req.Rating != model.RatingNotRated || req.Notes != "second" || req.RatedOn != nil {
 			t.Fatalf("clear: %+v", req)
 		}
+	})
+}
+
+func TestAddDrive(t *testing.T) {
+	const path = "/save/drive"
+	forEachBackend(t, func(t *testing.T, backend string) {
+		f := newFormFixture(t, backend, time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC), time.UTC)
+		initial := profileForm("9.3", "1.7", "2025-09-15")
+		initial.Set("road_test_date", "2026-10-15")
+		f.save(t, "/profile", initial)
+		drive := url.Values{
+			"form_driver": {"aiden"}, "base_total": {"9.3"}, "base_night": {"1.7"},
+			"base_entries": {"1"},
+			"add_day":      {"0.5"}, "add_night": {"0.5"},
+		}
+		for key, value := range map[string]string{
+			"form_driver": "caleb", "base_total": "9", "base_night": "1.5",
+			"add_day": "-1", "add_night": "0.05", "base_entries": "",
+		} {
+			original := drive.Get(key)
+			drive.Set(key, value)
+			f.requireRejected(t, path, drive, "")
+			drive.Set(key, original)
+		}
+		drive.Set("add_day", "999")
+		f.requireRejected(t, path, drive, "cannot exceed")
+		drive.Set("add_day", "0")
+		drive.Set("add_night", "0")
+		f.requireRejected(t, path, drive, "Enter driving time")
+		drive.Set("add_day", "0.5")
+		drive.Set("add_night", "0.5")
+
+		// Both clicks were based on the same dashboard. Only one may succeed.
+		results := make(chan int, 2)
+		for range 2 {
+			go func() { results <- f.submit(t, path, drive).Code }()
+		}
+		codes := map[int]int{}
+		for range 2 {
+			codes[<-results]++
+		}
+		if codes[200] != 1 || codes[400] != 1 {
+			t.Fatalf("drive statuses = %v", codes)
+		}
+		f.requireRejected(t, path, drive, "hours changed")
+		p := f.load(t).Profile
+		if p.TotalHours != 10.3 || p.NightHours != 2.2 || len(p.HourEntries) != 2 ||
+			model.DateValue(p.PermitIssueDate) != "2025-09-15" || model.DateValue(p.RoadTestDate) != "2026-10-15" {
+			t.Fatalf("drive changed dates or recorded wrong hours: %+v", p)
+		}
+		if credit := model.CreditHours(p); credit.TotalHours != 10 || credit.NightHours != 2.2 {
+			t.Fatalf("weekly credit = %+v", credit)
+		}
+		// A correction can restore the same totals. A retry of the old
+		// quick add must not undo it, even with an identical timestamp.
+		f.save(t, "/profile", initial)
+		f.requireRejected(t, path, drive, "hours changed")
+		drive.Set("base_entries", "3")
+		f.save(t, path, drive)
 	})
 }

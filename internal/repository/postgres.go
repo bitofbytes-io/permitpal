@@ -84,6 +84,9 @@ func (s *PostgresStore) UpdateProfile(ctx context.Context, driverID int64, chang
 	var earned []model.Milestone
 	tracker, err := s.tracker(ctx, driverID, func(tx pgx.Tx, t *model.Tracker) error {
 		previous := t.Profile
+		if !change.MatchesHours(previous) {
+			return ErrHoursChanged
+		}
 		next := change.Apply(previous, recordedAt)
 		if added := next.HourEntries[len(previous.HourEntries):]; len(added) > 0 {
 			if err := insertHourEntries(ctx, tx, driverID, recordedAt, added); err != nil {

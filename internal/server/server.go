@@ -66,6 +66,10 @@ func (s *Server) Router() http.Handler {
 
 	fileServer := http.FileServer(filesOnly{http.Dir("static")})
 	r.Handle("/static/*", http.StripPrefix("/static/", fileServer))
+	r.Get("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/x-icon")
+		http.ServeFile(w, r, "static/icons/favicon.ico")
+	})
 
 	authManager := auth.NewManager(s.cfg)
 	loginLimiter := auth.NewLoginLimiter(maxLoginFailures, loginFailureWindow)
@@ -84,6 +88,7 @@ func (s *Server) Router() http.Handler {
 		// New forms use these routes with and without htmx. A previous replica
 		// must never accept a save without checking the rendered driver.
 		r.Post("/save/profile", dashboardHandler.UpdateProfile)
+		r.Post("/save/drive", dashboardHandler.AddDrive)
 		r.Post("/save/requirements/{key}", dashboardHandler.UpdateRequirement)
 	})
 

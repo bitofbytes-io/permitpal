@@ -43,10 +43,6 @@ func milestoneNames(earned []model.Milestone) string {
 	return strings.Join(labels, ", ")
 }
 
-func progressStyle(percent int) string {
-	return fmt.Sprintf("--progress:%d%%", percent)
-}
-
 // masteredOn is the sign-off date of a good rating, or empty when the skill
 // is not mastered.
 func masteredOn(req model.Requirement) string {
@@ -123,11 +119,51 @@ func driveNudgeClass(stale bool) string {
 	return "drive-nudge"
 }
 
-func odometerChars(value float64) []string {
-	formatted := fmt.Sprintf("%04.1f", value)
-	chars := make([]string, 0, len(formatted))
-	for _, char := range formatted {
-		chars = append(chars, string(char))
+func compactHours(hours float64) string {
+	return strings.TrimSuffix(model.FormatHours(hours), ".0")
+}
+
+func initial(name string) string {
+	for _, r := range name {
+		return strings.ToUpper(string(r))
 	}
-	return chars
+	return ""
+}
+
+func lastEntry(d model.LastDrive) string {
+	switch {
+	case !d.Dated:
+		return "No entries yet"
+	case d.Days == 0:
+		return "Last entry · Today"
+	default:
+		return fmt.Sprintf("Last entry · %d %s ago", d.Days, daysWord(d.Days))
+	}
+}
+
+func masteredCount(requirements []model.Requirement) string {
+	count := 0
+	for _, req := range requirements {
+		if req.Rating == model.RatingGood {
+			count++
+		}
+	}
+	return fmt.Sprintf("%d of %d mastered", count, len(requirements))
+}
+
+func dialAngle(fraction float64) float64 { return 141 + 258*fraction }
+
+func dialRotation(fraction float64) string {
+	return fmt.Sprintf("rotate(%.3f 172 163)", dialAngle(fraction))
+}
+
+func tickPath(i int) string {
+	switch {
+	case i%20 == 0:
+		return "M316 163H293"
+	case i%5 == 0:
+		return "M316 163H301"
+	default:
+		return "M316 163H306"
+	}
 }

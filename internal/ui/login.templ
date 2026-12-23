@@ -7,7 +7,7 @@ templ LoginPage(errorMessage, username string) {
 		<body class="login-body">
 			<main class="login-shell">
 				<section class="login-panel" aria-label="Sign in">
-					<img class="road-sign-logo" src="/static/assets/permitpal-road-sign-logo.png" alt="PermitPal North Carolina"/>
+					@brand()
 					<p class="tagline">Your permit pal—less yelling, more tracking.</p>
 					<form class="login-form" method="post" action="/login">
 						if errorMessage != "" {
@@ -17,7 +17,7 @@ templ LoginPage(errorMessage, username string) {
 						<input id="username" name="username" autocomplete="username" autocapitalize="none" value={ username } autofocus/>
 						<label for="password">Password</label>
 						<input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password"/>
-						<button type="submit">Sign in</button>
+						<button class="primary" type="submit">Sign in</button>
 					</form>
 				</section>
 			</main>

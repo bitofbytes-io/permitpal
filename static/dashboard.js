@@ -1,7 +1,7 @@
 // Saves share the readiness card, so apply one response at a time.
 // hx-sync drops repeated saves on the active form. Other forms stay editable.
 (function () {
-	var forms = "#progress-form, .checklist-row";
+	var forms = "#progress-form, #drive-form, .checklist-row";
 	var active = null;
 	var waiting = new Map();
 
@@ -34,6 +34,13 @@
 		if (waiting.delete(form)) {
 			showError(form, "Changed since you clicked Save. Save again.");
 		}
+		// Either editor replaces the whole hours panel on success.
+		if (form && form.closest("#progress-panel")) {
+			var other = document.getElementById(form.id === "drive-form" ? "progress-form" : "drive-form");
+			if (waiting.delete(other)) {
+				showError(other, "Changed since you clicked Save. Save again.");
+			}
+		}
 	}
 	document.addEventListener("input", cancelEditedSave);
 	document.addEventListener("change", cancelEditedSave);
@@ -42,7 +49,7 @@
 		var error = form.querySelector(".form-error");
 		error.hidden = true;
 		error.textContent = "";
-		if (form.id === "progress-form") {
+		if (form.id === "progress-form" || form.id === "drive-form") {
 			var progressSaved = document.querySelector("#progress-panel .save-feedback");
 			if (progressSaved) {
 				progressSaved.remove();
@@ -64,6 +71,14 @@
 		var form = saveForm(event.detail.elt);
 		if (!form || active === form) {
 			return;
+		}
+		if (form.closest("#progress-panel")) {
+			var other = document.getElementById(form.id === "drive-form" ? "progress-form" : "drive-form");
+			if (other && (active === other || waiting.has(other))) {
+				event.preventDefault();
+				showError(form, "Wait for the other hours save to finish.");
+				return;
+			}
 		}
 		if (!active && waiting.size === 0) {
 			return;
@@ -133,6 +148,7 @@
 	if (!table || buttons.length === 0) {
 		return;
 	}
+	document.documentElement.classList.add("has-checklist");
 
 	function rows() {
 		return Array.prototype.slice.call(table.querySelectorAll(".checklist-row"));
@@ -228,7 +244,7 @@
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
 			return;
 		}
-		if (event.target.closest('#road-test-readiness a[href^="#requirement-"]')) {
+		if (event.target.closest('a[href^="#requirement-"]')) {
 			apply("sheet");
 		}
 	});
@@ -246,4 +262,40 @@
 			apply(selected.getAttribute("data-checklist-view"));
 		}
 	});
+})();
+
+// Keep links usable as ordinary bookmarks, including without JavaScript.
+(function () {
+	const menu = document.querySelector(".account");
+	const links = document.querySelectorAll(".top nav a");
+	if (!menu || !links.length) return;
+	document.addEventListener("click", event => {
+		if (!menu.contains(event.target) || event.target.closest("a")) menu.open = false;
+	});
+	document.addEventListener("keydown", event => {
+		if (event.key === "Escape" && menu.open) {
+			menu.open = false;
+			menu.querySelector("summary").focus();
+		}
+	});
+
+	function updateLocation() {
+		const offset = document.querySelector(".top").offsetHeight + 60;
+		let current = links[0];
+		for (const link of links) {
+			const section = document.querySelector(link.hash);
+			if (section && section.getBoundingClientRect().top <= offset) current = link;
+		}
+		if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+			current = links[links.length - 1];
+		}
+		for (const link of links) {
+			if (link === current) link.setAttribute("aria-current", "location");
+			else link.removeAttribute("aria-current");
+		}
+	}
+	window.addEventListener("scroll", updateLocation, { passive: true });
+	window.addEventListener("resize", updateLocation);
+	document.addEventListener("htmx:afterSettle", updateLocation);
+	updateLocation();
 })();

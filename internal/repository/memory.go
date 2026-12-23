@@ -106,6 +106,9 @@ func (s *MemoryStore) UpdateProfile(_ context.Context, driverID int64, change mo
 		return ProfileSave{}, ErrNotFound
 	}
 	previous := state.profile
+	if !change.MatchesHours(previous) {
+		return ProfileSave{}, ErrHoursChanged
+	}
 	change.PermitIssueDate = copyDate(change.PermitIssueDate)
 	change.RoadTestDate = copyDate(change.RoadTestDate)
 	state.profile = change.Apply(previous, recordedAt)
