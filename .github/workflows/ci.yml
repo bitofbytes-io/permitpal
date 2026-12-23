@@ -38,8 +38,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - name: Check generated files, JavaScript and Go, run race tests and build
-        run: make check-generated check-js lint test build
+      - name: Generate templates, check JavaScript and Go, run race tests and build
+        run: make templ check-js lint test build
       - name: Check Go vulnerabilities
         # Install, then run it with the go.mod toolchain so standard-library findings match
         # the version we ship.

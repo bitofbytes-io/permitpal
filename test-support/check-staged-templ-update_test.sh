@@ -13,11 +13,9 @@ cd "${work}"
 git init -q
 git config user.email "templ-update-check@example.com"
 git config user.name "templ-update-check"
-mkdir -p .github/workflows internal/ui
+mkdir -p .github/workflows
 printf 'name: CI\n' > .github/workflows/ci.yml
 printf 'module example\n\ngo 1.26.10\n' > go.mod
-printf 'sum v1\n' > go.sum
-printf 'package ui\n' > internal/ui/login_templ.go
 git add .
 git commit -q -m init
 
@@ -41,27 +39,33 @@ expect_allow() {
   git clean -q -fd
 }
 
-# Renaming the workflow to a *_templ.go name is invisible to git apply --numstat.
-git mv .github/workflows/ci.yml ok_templ.go
+# git apply --numstat reports only the allowed destination of this rename.
+git mv .github/workflows/ci.yml go.sum
 git diff --cached --binary > "${work}/rename.patch"
 git reset -q --hard
 git apply --index --binary "${work}/rename.patch"
-expect_reject "rename .github/workflows/ci.yml to ok_templ.go"
+expect_reject "rename .github/workflows/ci.yml to go.sum"
 
 ln -sfn /tmp go.mod
 git add -- go.mod
 expect_reject "replace go.mod with a symlink"
 
-ln -sfn /tmp ok_templ.go
-git add -- ok_templ.go
-expect_reject "add symlink named ok_templ.go"
+ln -sfn /tmp go.sum
+git add -- go.sum
+expect_reject "add symlink named go.sum"
 
 git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),go.mod"
 expect_reject "replace go.mod with a gitlink"
 
-printf 'sum v2\n' > go.sum
-printf 'package ui\n\nfunc Login() {}\n' > internal/ui/login_templ.go
+printf 'sum v1\n' > go.sum
+mkdir -p internal/ui
+printf 'package ui\n' > internal/ui/login_templ.go
 git add -- go.sum internal/ui/login_templ.go
-expect_allow "regular go.sum and *_templ.go modifications"
+expect_reject "generated templ output alongside go.sum"
+
+printf 'module example\n\ngo 1.27.5\n' > go.mod
+printf 'sum v1\n' > go.sum
+git add -- go.mod go.sum
+expect_allow "regular go.mod modification and go.sum addition"
 
 echo "staged templ update allowlist passed"
