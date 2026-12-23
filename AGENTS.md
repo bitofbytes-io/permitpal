@@ -1,6 +1,6 @@
 # Agent Guidance
 
-- Edit Templ sources rather than generated `*_templ.go` output; regenerate affected artifacts before committing. `static/styles.css` is hand-written and served as-is, with no CSS build step.
+- Edit and commit only the `.templ` sources. Git ignores generated `*_templ.go` files. Run `make templ` before direct Go commands after cloning or changing templates. `static/styles.css` is hand-written and served as-is, with no CSS build step.
 - The Content Security Policy allows only same-origin scripts and inline scripts carrying the request nonce: give every inline `<script>` `nonce={ templ.GetNonce(ctx) }`, and do not add inline event handlers or third-party script hosts.
 - Keep the memory store as an ephemeral preview path and use Postgres behavior as the production reference.
 - The Docker image sets production database and session-secret file paths; memory-mode container runs must clear `DATABASE_URL_FILE` and pass `SESSION_SECRET` directly.
