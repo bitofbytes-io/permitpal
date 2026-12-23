@@ -998,7 +998,7 @@ footer { padding: 20px 0 30px; color: var(--muted); border-top: 1px solid var(--
 .tag.hot { background: var(--town-main); }
 @media (min-width: 900px) { #edit-skill { display: none; } }
 @media (width < 900px) {
-  .town-tools { position: relative; inset: auto; margin: 0 16px 16px; }
+  .town-tools { position: relative; inset: auto; margin: 16px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   #town-head { transition: opacity .4s; }
