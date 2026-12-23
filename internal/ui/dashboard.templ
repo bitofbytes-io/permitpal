@@ -30,6 +30,11 @@ templ DashboardPage(dashboard model.Dashboard) {
 				@townHeadline(dashboard, false)
 			</div>
 			<div class="town-tools">
+				<button id="sky" type="button" hidden>
+					@driveIcon(true)
+					<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"></circle><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"></path></svg>
+					<span></span>
+				</button>
 				<button id="whole-town" type="button" hidden>Whole town</button>
 				<a id="edit-skill" hidden>Edit skill</a>
 			</div>

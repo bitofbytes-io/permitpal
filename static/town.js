@@ -7,18 +7,42 @@ function fail(error) {
   if (failed) return;
   failed = true;
   cv.hidden = true;
+  document.getElementById("whole-town").hidden = true;
+  document.getElementById("edit-skill").hidden = true;
   delete stage.dataset.ready;
   console.warn("Town unavailable", error);
 }
 
 import("./vendor/three-0.160.0.module.min.js").then(start).catch(fail);
 
+function guarded(fn) {
+  return (...args) => {
+    if (failed) return;
+    try {
+      fn(...args);
+    } catch (error) {
+      fail(error);
+    }
+  };
+}
+function listen(target, type, fn, options) {
+  target.addEventListener(type, guarded(fn), options);
+}
+
 function start(THREE) {
+  listen(cv, "webglcontextlost", () => fail("WebGL context lost"));
   const V3 = THREE.Vector3;
   const rnd = (
     (s) => () =>
       (s = (s * 16807) % 2147483647) / 2147483647
   )(4242);
+  if (
+    !cv.getContext("webgl2", { alpha: true, antialias: true }) &&
+    !cv.getContext("webgl", { alpha: true, antialias: true })
+  ) {
+    fail("WebGL unavailable");
+    return;
+  }
   const gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -837,10 +861,11 @@ function start(THREE) {
   let clock = 0;
   const view = { az: 0.78, azTo: 0.78, el: 0.76, x: 0, z: 0, tx: 0, tz: 0, zoom: 1, zTo: 1 };
   let W, H;
+  let lowResolution = false;
   function size() {
     W = stage.clientWidth;
     H = stage.clientHeight;
-    gl.setPixelRatio(Math.min(devicePixelRatio, W < 900 ? 1.6 : 2));
+    gl.setPixelRatio(lowResolution ? 1 : Math.min(devicePixelRatio, W < 900 ? 1.6 : 2));
     gl.setSize(W, H, false);
     requestDraw();
   }
@@ -916,12 +941,12 @@ function start(THREE) {
     if (state.celebrate && !still.matches) ripple = 0;
     plan();
   }
-  document.addEventListener("permitpal:draft", (e) => {
+  listen(document, "permitpal:draft", (e) => {
     draft = e.detail;
     plan();
   });
-  document.addEventListener("htmx:afterSettle", sync);
-  still.addEventListener("change", requestDraw);
+  listen(document, "htmx:afterSettle", sync);
+  listen(still, "change", resume);
 
   function updateLots(dt, k) {
     let moving = false,
@@ -987,12 +1012,12 @@ function start(THREE) {
     history.replaceState(null, "", location.pathname + location.search);
     selectSkill("");
   }
-  home.addEventListener("click", reset);
-  document.addEventListener("keydown", (e) => {
+  listen(home, "click", reset);
+  listen(document, "keydown", (e) => {
     if (e.key === "Escape" && sel) reset();
   });
-  window.addEventListener("hashchange", () => selectSkill(skillKey()));
-  document.addEventListener("permitpal:replay", () => selectSkill(skillKey()));
+  listen(window, "hashchange", () => selectSkill(skillKey()));
+  listen(document, "permitpal:replay", () => selectSkill(skillKey()));
   function choose(key) {
     const hash = "#requirement-" + key;
     if (innerWidth < 900) {
@@ -1005,12 +1030,12 @@ function start(THREE) {
     }
   }
 
-  cv.addEventListener("pointerdown", (e) => {
+  listen(cv, "pointerdown", (e) => {
     if (!e.isPrimary || e.button !== 0) return;
     down = { x: e.clientX, y: e.clientY, az: view.azTo, moved: 0 };
     cv.setPointerCapture(e.pointerId);
   });
-  cv.addEventListener("pointermove", (e) => {
+  listen(cv, "pointermove", (e) => {
     if (!e.isPrimary) return;
     if (!down) {
       cv.classList.toggle("car", !!hit(e));
@@ -1024,7 +1049,7 @@ function start(THREE) {
       requestDraw();
     }
   });
-  cv.addEventListener("pointerup", (e) => {
+  listen(cv, "pointerup", (e) => {
     if (!e.isPrimary || !down) return;
     if (down.moved <= 6 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6) {
       const car = hit(e);
@@ -1032,8 +1057,9 @@ function start(THREE) {
     }
     down = null;
   });
-  cv.addEventListener("pointercancel", () => (down = null));
-  cv.addEventListener(
+  listen(cv, "pointercancel", () => (down = null));
+  listen(
+    cv,
     "wheel",
     (e) => {
       if (innerWidth < 900) return;
@@ -1110,16 +1136,89 @@ function start(THREE) {
     const demo = Number.isFinite(demoStart) ? sel.key : "";
     if (stage.dataset.demo !== demo) stage.dataset.demo = demo;
   }
-  let frame = 0;
+
+  const skyValue = () => Number(root.dataset.sky === "night");
+  let night = skyValue(),
+    lastN = -1;
+  listen(document, "permitpal:sky", requestDraw);
+  function light(k) {
+    const nightTo = skyValue();
+    night += (nightTo - night) * (still.matches ? 1 : k * 0.6);
+    if (Math.abs(nightTo - night) < 0.002) night = nightTo;
+    if (night !== lastN) {
+      lastN = night;
+      const n = night;
+      sun.color.copy(mixc("#fff2d6", "#8f8bff", n));
+      sun.intensity = 2.6 - 1.7 * n;
+      hemi.color.copy(mixc("#ffffff", "#7d78e0", n));
+      hemi.groundColor.copy(mixc("#ffc46b", "#3a2a78", n));
+      hemi.intensity = 1.7 - 0.75 * n;
+      const a = -0.7 + n * 1.9;
+      sun.position.set(Math.cos(a) * 60, 75, Math.sin(a) * 60 + 30);
+      litM.color.copy(mixc("#8cc4ee", "#ffdc7a", n));
+      dimM.color.copy(mixc("#7fb6e0", "#2c2560", n));
+      glowM.opacity = n * 0.8;
+      beamM.opacity = n * 0.26;
+    }
+  }
+
+  // Measure only consecutive visible, animated frames. Degrade in two
+  // stages so a slow GPU can keep the panel responsive.
+  let visible = false,
+    frame = 0,
+    frames = 0,
+    started = 0;
+  function checkSpeed(ms) {
+    if (still.matches || !gl.shadowMap.enabled) return;
+    if (!started) {
+      started = ms;
+      return;
+    }
+    frames++;
+    const elapsed = ms - started;
+    if (elapsed < 2000) return;
+    if (elapsed / frames > 24) {
+      if (!lowResolution) {
+        lowResolution = true;
+        size();
+      } else {
+        gl.shadowMap.enabled = false;
+      }
+    }
+    frames = 0;
+    started = ms;
+  }
+  function resume() {
+    cancelAnimationFrame(frame);
+    frame = frames = prev = started = 0;
+    requestDraw();
+  }
+  listen(document, "visibilitychange", resume);
+  new IntersectionObserver(
+    guarded((entries) => {
+      visible = entries.at(-1).isIntersecting;
+      resume();
+    }),
+  ).observe(stage);
+  document.fonts.ready.then(
+    guarded(() => {
+      for (const t of tags.values()) t.w = 0;
+      requestDraw();
+    }),
+  );
+
   function requestDraw() {
-    if (!frame && !failed) frame = requestAnimationFrame(render);
+    if (visible && !document.hidden && !frame && !failed) frame = requestAnimationFrame(render);
   }
   function render(ms) {
+    if (failed) return;
     frame = 0;
     try {
       const dt = Math.min(0.05, (ms - prev) / 1000);
       prev = ms;
       const k = still.matches ? 1 : 1 - Math.exp(-dt * 4.5);
+      checkSpeed(ms);
+      light(k);
       updateLots(dt, k);
       if (!still.matches) {
         clock += dt;
@@ -1140,6 +1239,6 @@ function start(THREE) {
   }
   sync();
   selectSkill(skillKey());
-  new ResizeObserver(size).observe(stage);
+  new ResizeObserver(guarded(size)).observe(stage);
   size();
 }

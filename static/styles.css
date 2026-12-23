@@ -1003,3 +1003,11 @@ footer { padding: 20px 0 30px; color: var(--muted); border-top: 1px solid var(--
 @media (prefers-reduced-motion: no-preference) {
   #town-head { transition: opacity .4s; }
 }
+:root[data-sky="night"] #sky svg:first-child, :root[data-sky="day"] #sky svg:nth-child(2) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .town.sky-change { transition: background-color .9s; }
+}
+@media (width < 900px) {
+  .town-tools > * { padding-inline: 12px; }
+  .town-tools:has(#edit-skill:not([hidden])) #sky span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+}

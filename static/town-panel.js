@@ -108,3 +108,51 @@
 	document.addEventListener("htmx:afterSwap", setup);
 	document.documentElement.classList.add("has-instruments");
 })();
+
+// A manual choice persists. A confirmed drive only sets this visit's sky.
+(function () {
+	const sky = document.getElementById("sky");
+	if (!sky) return;
+	const root = document.documentElement;
+	const scheme = matchMedia("(prefers-color-scheme: dark)");
+	let preference;
+	try {
+		preference = localStorage.getItem("permitpal:sky");
+	} catch { /* Storage is optional. */ }
+
+	function setSky(value) {
+		root.dataset.sky = value;
+		sky.querySelector("span").textContent = value === "night" ? "Make it day" : "Make it night";
+		sky.hidden = false;
+		document.dispatchEvent(new Event("permitpal:sky"));
+	}
+	function systemSky() {
+		setSky(scheme.matches ? "night" : "day");
+	}
+	if (preference === "night" || preference === "day") setSky(preference);
+	else {
+		systemSky();
+		scheme.addEventListener("change", systemSky);
+	}
+	function override(value) {
+		root.classList.add("sky-change");
+		scheme.removeEventListener("change", systemSky);
+		setSky(value);
+	}
+	sky.addEventListener("click", () => {
+		override(root.dataset.sky === "night" ? "day" : "night");
+		try {
+			localStorage.setItem("permitpal:sky", root.dataset.sky);
+		} catch { /* Keep the choice for this visit. */ }
+	});
+	document.addEventListener("htmx:beforeRequest", event => {
+		const form = event.detail.elt;
+		if (form.id !== "drive-form") return;
+		const day = Number(form.elements.add_day.value);
+		const night = Number(form.elements.add_night.value);
+		if (day === night) return;
+		form.addEventListener("htmx:afterRequest", response => {
+			if (response.detail.successful) override(night > day ? "night" : "day");
+		}, { once: true });
+	});
+})();
