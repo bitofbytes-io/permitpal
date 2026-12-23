@@ -178,6 +178,26 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await page.reload();
       await waitTown("ready", true);
       assert.equal(await page.locator("html").getAttribute("data-sky"), "night");
+      // The unrated hint wraps on small phones. Keep it clear of the town's
+      // labels in portrait and when the board shifts beside it in landscape.
+      for (const [width, height] of [[320, 568], [667, 375], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForFunction(() => {
+          const title = document.querySelector("#town-head").getBoundingClientRect();
+          const tags = [...document.querySelectorAll("#tags .tag")].filter(el => el.checkVisibility({ visibilityProperty: true }));
+          return tags.some(el => el.classList.contains("test")) && tags.every(el => {
+            const box = el.getBoundingClientRect();
+            return box.top >= title.bottom + 8 || box.left >= title.right + 8;
+          });
+        }, null, { timeout: 5000 });
+        const stage = await town.boundingBox();
+        const controls = await page.locator(".town-tools").boundingBox();
+        const tabs = await page.locator(".top").boundingBox();
+        assert.ok(controls.y - (stage.y + stage.height) >= 12, "controls touch the town");
+        assert.ok(tabs.y - (controls.y + controls.height) >= 12, "controls touch the tabs");
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "mobile page overflows");
+      }
       await page.evaluate(() => document.querySelector("#town canvas").dispatchEvent(new Event("webglcontextlost")));
       assert.equal(await town.locator("canvas").isHidden(), true);
       assert.equal(await page.locator("#drive-form .primary").isEnabled(), true);

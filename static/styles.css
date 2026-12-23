@@ -969,14 +969,37 @@ footer { padding: 20px 0 30px; color: var(--muted); border-top: 1px solid var(--
 .town .row-save-feedback { color: white; }
 .town .checklist-reference { margin-top: 16px; }
 @media (width < 900px) {
-  #town { position: relative; height: min(58svh,470px); }
+  #town { position: relative; height: clamp(380px,58svh,470px); }
   #town-head { left: 16px; right: 16px; top: 16px; }
-  #town-head h1 { max-width: none; }
+  #town-head h1 { max-width: none; font-size: clamp(26px,8.5vw,34px); }
   #town-head p { font-size: 16px; max-width: 30em; }
-  #panel { position: relative; inset: auto; width: 100%; overflow: visible; border-radius: 22px 22px 0 0; }
-  .town .top { border-radius: 22px 22px 0 0; }
+  #panel { position: relative; inset: auto; width: 100%; overflow: visible; border-radius: 22px 22px 0 0; padding-inline: 16px; }
+  .town .top { border-radius: 22px 22px 0 0; margin-inline: -16px; }
+  .town .ticks { margin-top: 8px; }
+  .town .quick .form-error { margin-bottom: 12px; }
+  .town .summary-strip a:last-child { border-bottom: 0; }
+  .town .practice-panel > p { margin-top: 8px; }
+  .town .field-caption, .town .mastered-status-text { margin-bottom: 4px; }
+  .town .skill-link span { white-space: nowrap; }
+  .town .checklist-row .skill-link { padding-block: 6px; }
+  .town .mastered-status-text { white-space: normal; }
+  .town .checklist-row :is(.date-field,.notes-field) { align-self: end; }
+  .town .checklist-reference { row-gap: 0; }
+  .town .checklist-reference a { display: flex; align-items: center; }
+  .town .milestone { gap: 12px; }
+  .town .milestone-date { text-align: right; }
+  .town .week-values :is(th,td) { padding: 7px 5px; }
+  .town .week-values thead th span { display: block; }
+  .town .week-values caption { margin-top: 8px; }
+}
+@media (560px <= width < 900px) and (height < 600px) {
+  #town { height: max(260px,58svh); }
+  #town-head { right: 60%; }
+  #town-head h1 { font-size: 28px; }
 }
 @media (max-width: 380px) {
+  .town .section-heading h2 { font-size: 20px; }
+  .town .section-heading a { gap: 6px; }
   .town .step-row { font-size: 16px; flex-wrap: wrap; }
   .town .step b { min-width: 44px; font-size: 19px; }
   .town .checklist-row :is(.date-field,.notes-field) { grid-column: 1 / -1; }

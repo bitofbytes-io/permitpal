@@ -859,8 +859,17 @@ function start(THREE) {
   }
 
   let clock = 0;
+  const focusZoom = 2.6;
   const view = { az: 0.78, azTo: 0.78, el: 0.76, x: 0, z: 0, tx: 0, tz: 0, zoom: 1, zTo: 1 };
   let W, H;
+  let titleRight = 0, titleBottom = 0;
+  function measureTitle() {
+    const title = document.getElementById("town-head");
+    titleRight = title.offsetLeft + title.offsetWidth;
+    titleBottom = title.offsetTop + title.offsetHeight;
+    requestDraw();
+  }
+  const titleObserver = new ResizeObserver(guarded(measureTitle));
   let lowResolution = false;
   function size() {
     W = stage.clientWidth;
@@ -870,12 +879,18 @@ function start(THREE) {
     requestDraw();
   }
   function frameCam() {
-    const wide = innerWidth >= 900,
-      pw = wide ? 420 : 0,
-      head = wide ? 0 : 60,
-      u = Math.max(107 / (W - pw), 92 / (H - head)) / view.zoom;
-    cam.left = ((-W + pw) / 2) * u;
-    cam.right = ((W + pw) / 2) * u;
+    const wide = innerWidth >= 900;
+    // In short landscape views the title sits beside the board. In portrait
+    // use the sky above the board first, reserving more room as text wraps.
+    const beside = !wide && titleRight < W / 2;
+    const overview = clamp((focusZoom - view.zoom) / (focusZoom - 1));
+    const side = wide ? 420 : beside ? -titleRight * overview : 0;
+    const clearance = (H - W * 0.72) / 2; // projected board when fitted to width
+    const reserve = Math.min(titleBottom, 2 * (titleBottom + 12 - clearance));
+    const head = wide || beside ? 0 : 60 + Math.max(0, reserve - 60) * overview;
+    const u = Math.max(107 / (W - Math.abs(side)), 92 / (H - head)) / view.zoom;
+    cam.left = ((-W + side) / 2) * u;
+    cam.right = ((W + side) / 2) * u;
     cam.top = ((H + head) / 2) * u;
     cam.bottom = ((-H + head) / 2) * u;
     cam.updateProjectionMatrix();
@@ -923,6 +938,8 @@ function start(THREE) {
     if (!next || next === stateNode) return;
     const initial = !stateNode;
     stateNode = next;
+    titleObserver.disconnect();
+    titleObserver.observe(document.getElementById("town-head"));
     state = JSON.parse(next.dataset.town);
     houses.forEach((b, i) => {
       b.to = clamp((state.credited - i * 10) / 10);
@@ -1000,7 +1017,7 @@ function start(THREE) {
       document.getElementById("requirement-" + sel.key)?.classList.add("selected");
       document.dispatchEvent(new Event("permitpal:selection"));
     }
-    view.zTo = sel ? 2.6 : 1;
+    view.zTo = sel ? focusZoom : 1;
     view.tx = sel?.g.position.x || 0;
     view.tz = sel?.g.position.z || 0;
     if (!sel) view.azTo = 0.78;
@@ -1110,6 +1127,12 @@ function start(THREE) {
       if (!overlap) break;
       py = overlap.y - 38;
     }
+    // Leave out a displaced tag if it would cover the title or be clipped.
+    // Keep its width measurable and always show the driver's selection.
+    const overTitle = !sel && px < titleRight + 8 && py < titleBottom + 8;
+    const hide = W < 900 && !t.classList.contains("hot") && (overTitle || py < 8 || py > H - 42);
+    t.style.visibility = hide ? "hidden" : "";
+    if (hide) return;
     placed.push({ left: px, right: px + t.w, y: py });
     t.style.transform = `translate(${px}px,${py}px)`;
   }
