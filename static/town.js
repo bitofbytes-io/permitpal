@@ -163,6 +163,86 @@ function start(THREE) {
   }
   add(merge(woods));
 
+  const litM = new THREE.MeshBasicMaterial({ color: "#7fb6e8" }),
+    dimM = new THREE.MeshBasicMaterial({ color: "#6f9fce" }),
+    ghost = [
+      new THREE.MeshLambertMaterial({ color: "#ffffff", transparent: true, opacity: 0.62 }),
+      new THREE.MeshLambertMaterial({ color: "#7f8cff", transparent: true, opacity: 0.7 }),
+    ];
+  const walls = ["#ff6d57", "#ffffff", "#ffb3c1", "#26a69a", "#ffd15c", "#ffffff", "#f2734f"],
+    nightWalls = ["#4456d6", "#5c6cf0", "#3a47b0"],
+    roofs = ["#d63b2f", "#2b5c8a", "#7d3c98", "#20756d"];
+  const houses = lots.map(([x, z], i) => {
+    const r = rnd(),
+      kind = [2, 3, 18, 33, 48].includes(i + 1) ? 4 : i % 5,
+      w = 2.7 + rnd() * 0.5,
+      d = 2.7 + rnd() * 0.4,
+      tall = kind === 2 ? 5.2 + r * 2.6 : kind === 1 ? 3.6 + r * 1.4 : 2 + r * 0.9,
+      roof = roofs[i % 4],
+      geo = (c) => {
+        const g = [[box(w, tall, d), c, 0, tall / 2, 0]];
+        if (kind === 0 || kind === 3)
+          g.push(
+            [prism(w + 0.5, 1.3, d + 0.4), roof, 0, tall, 0],
+            [box(0.45, 1.1, 0.45), "#fff3d9", 0.7, tall + 0.9, -0.5],
+          );
+        if (kind === 1)
+          g.push(
+            [box(w + 0.25, 0.3, d + 0.25), roof, 0, tall, 0],
+            [box(1, 0.6, 0.9), "#e9ddc8", -0.4, tall + 0.4, 0.2],
+          );
+        if (kind === 2)
+          g.push(
+            [box(w - 0.8, 0.8, d - 0.8), c, 0, tall + 0.4, 0],
+            [cyl(0.06, 0.06, 1.6, 5), "#2b2047", 0, tall + 1.4, 0],
+            [new THREE.SphereGeometry(0.18, 8, 6), "#d63b2f", 0, tall + 2.2, 0],
+          );
+        if (kind === 4) g.push([cyl(0.05, 1.95, 1.7, 4), roof, 0, tall + 0.85, 0, Math.PI / 4]);
+        if (kind === 3)
+          for (let k = 0; k < 4; k++)
+            g.push([
+              box(w / 4, 0.14, 0.9),
+              k % 2 ? "#ffffff" : roof,
+              -w / 2 + w / 8 + (k * w) / 4,
+              1.35,
+              d / 2 + 0.4,
+            ]);
+        g.push([box(0.7, 1.1, 0.1), "#2b2047", -0.5, 0.55, d / 2 + 0.03]);
+        return merge(g);
+      };
+    const on = [],
+      off = [],
+      rows = Math.max(1, Math.floor((tall - 0.9) / 1.15));
+    for (let k = 0; k < rows; k++)
+      for (let s = 0; s < 4; s++)
+        for (const u of [-0.62, 0.62]) {
+          if (!k && s === 0 && u < 0) continue;
+          const y = 1.25 + k * 1.15;
+          if (y > tall - 0.3) continue;
+          const q = [
+            box(0.55, 0.6, 0.08),
+            "#fff",
+            s === 0 ? u : s === 1 ? u : (s === 2 ? 1 : -1) * (w / 2 + 0.02),
+            y,
+            s === 0 ? d / 2 + 0.02 : s === 1 ? -d / 2 - 0.02 : u,
+            s > 1 ? Math.PI / 2 : 0,
+          ];
+          (rnd() < 0.7 ? on : off).push(q);
+        }
+    const g = new THREE.Group();
+    g.position.set(x, 0.38, z);
+    const day = geo(walls[i % 7]),
+      nite = geo(nightWalls[i % 3]),
+      body = add(day, paint, true, g);
+    if (on.length) add(merge(on), litM, false, g);
+    if (off.length) add(merge(off), dimM, false, g);
+    scene.add(g);
+    // A draft extending a partial lot must leave its saved base solid.
+    const preview = add(day, ghost[0], false);
+    preview.position.copy(g.position);
+    return { g, body, day, nite, preview, now: 0, to: 0 };
+  });
+
   // DMV, in the middle of everything.
   const dmv = [
     [box(10.4, 3.4, 6), "#ffffff", 0, 2.05, -1.2],
@@ -177,6 +257,61 @@ function start(THREE) {
   add(merge(dmv)).position.y = 0.3;
 
   sun.position.set(Math.cos(-0.7) * 60, 75, Math.sin(-0.7) * 60 + 30);
+  // Ten street lamps, one per night hour.
+  const glowT = (() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const x = c.getContext("2d"),
+      g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, "rgba(255,214,130,.95)");
+    g.addColorStop(0.5, "rgba(255,170,90,.35)");
+    g.addColorStop(1, "rgba(255,150,90,0)");
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const glowM = new THREE.MeshBasicMaterial({
+    map: glowT,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const poleG = merge([
+    [cyl(0.12, 0.18, 4.6, 7), "#2b2047", 0, 2.3, 0],
+    [box(1.5, 0.16, 0.16), "#2b2047", 0.6, 4.6, 0],
+  ]);
+  const lamps = [
+    [-6.2, 6.2],
+    [6.2, 6.2],
+    [6.2, -6.2],
+    [-3, -6.4],
+    [13.8, 13.8],
+    [-13.8, 13.8],
+    [13.8, -13.8],
+    [-13.8, -13.8],
+    [26.2, 6],
+    [6, 26.2],
+  ].map(([x, z], i) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0.3, z);
+    g.rotation.y = [-0.8, 0.8, 2.3, -2.3][i % 4];
+    add(poleG, paint, true, g);
+    const bulb = add(
+      new THREE.SphereGeometry(0.42, 12, 8),
+      new THREE.MeshBasicMaterial({ color: "#cfc8de" }),
+      false,
+      g,
+    );
+    bulb.position.set(1.3, 4.4, 0);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(15, 15), glowM);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(1.3, 0.18, 0);
+    g.add(pool);
+    scene.add(g);
+    return { bulb, pool, lit: 0 };
+  });
+
   const view = { az: 0.78, azTo: 0.78, el: 0.76, x: 0, z: 0, tx: 0, tz: 0, zoom: 1, zTo: 1 };
   let W, H;
   function size() {
@@ -205,6 +340,88 @@ function start(THREE) {
     cam.updateMatrixWorld();
   }
 
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const clamp = (value) => Math.min(1, Math.max(0, value));
+  const c1 = new THREE.Color(),
+    mixc = (a, b, n) => c1.set(a).lerp(col.set(b), n);
+  let stateNode,
+    state,
+    ripple = -1,
+    prev = 0;
+  const form = document.getElementById("drive-form");
+  let draft = {
+    day: Math.round(form.elements.add_day.value * 10),
+    night: Math.round(form.elements.add_night.value * 10),
+  };
+
+  function plan() {
+    const start = Math.min(600, state.credited);
+    const pending = Math.min(state.weekLeft, draft.day + draft.night, 600 - start);
+    const end = start + pending;
+    const nightStart = end - Math.min(pending, draft.night);
+    stage.dataset.ghosts = pending;
+    houses.forEach(({ preview }, i) => {
+      const lo = i * 10;
+      const height = clamp((end - lo) / 10);
+      preview.visible = height > clamp((start - lo) / 10);
+      preview.material = ghost[Number(lo + 10 > nightStart && end > nightStart)];
+      preview.scale.set(Math.min(1, 0.4 + height), height, Math.min(1, 0.4 + height));
+    });
+    requestDraw();
+  }
+
+  function sync() {
+    const next = document.getElementById("town-state");
+    if (!next || next === stateNode) return;
+    const initial = !stateNode;
+    stateNode = next;
+    state = JSON.parse(next.dataset.town);
+    houses.forEach((b, i) => {
+      b.to = clamp((state.credited - i * 10) / 10);
+      if (initial) b.now = b.to;
+      b.body.geometry = state.houses[i] === "n" ? b.nite : b.day;
+    });
+    lamps.forEach((lamp, i) => (lamp.lit = clamp((state.night - i * 10) / 10)));
+    if (state.celebrate && !still.matches) ripple = 0;
+    plan();
+  }
+  document.addEventListener("permitpal:draft", (e) => {
+    draft = e.detail;
+    plan();
+  });
+  document.addEventListener("htmx:afterSettle", sync);
+  still.addEventListener("change", requestDraw);
+
+  function updateLots(dt, k) {
+    let moving = false,
+      drawn = 0;
+    if (still.matches) ripple = -1;
+    if (ripple >= 0) {
+      ripple += dt * 26;
+      if (ripple > 90) ripple = -1;
+    }
+    houses.forEach((b, i) => {
+      b.now += (b.to - b.now) * k;
+      if (Math.abs(b.to - b.now) < 0.002) b.now = b.to;
+      drawn += b.now * 10;
+      moving ||= b.now !== b.to;
+      const spring = b.to > b.now && !still.matches ? 1 + 0.18 * Math.sin((1 - (b.to - b.now)) * Math.PI) : 1,
+        d = Math.hypot(...lots[i]),
+        hop = ripple >= 0 ? Math.max(0, 1 - Math.abs(ripple - d) / 7) * 2.2 : 0;
+      b.g.visible = b.now > 0.01;
+      b.g.scale.set(Math.min(1, 0.4 + b.now), Math.max(0.01, b.now * spring), Math.min(1, 0.4 + b.now));
+      b.g.position.y = 0.38 + hop;
+    });
+    lamps.forEach((l) => {
+      l.bulb.material.color.copy(mixc("#cfc8de", "#ffd98a", l.lit));
+      l.pool.visible = l.lit > 0;
+      l.pool.scale.setScalar(0.4 + 0.6 * l.lit);
+    });
+
+    const value = String(Math.round(drawn));
+    if (stage.dataset.houses !== value) stage.dataset.houses = value;
+    if (moving || ripple >= 0) requestDraw();
+  }
   let frame = 0;
   function requestDraw() {
     if (!frame && !failed) frame = requestAnimationFrame(render);
@@ -212,6 +429,10 @@ function start(THREE) {
   function render(ms) {
     frame = 0;
     try {
+      const dt = Math.min(0.05, (ms - prev) / 1000);
+      prev = ms;
+      const k = still.matches ? 1 : 1 - Math.exp(-dt * 4.5);
+      updateLots(dt, k);
       frameCam();
       gl.render(scene, cam);
       if (!stage.dataset.ready) {
@@ -222,6 +443,7 @@ function start(THREE) {
       fail(error);
     }
   }
+  sync();
   new ResizeObserver(size).observe(stage);
   size();
 }
