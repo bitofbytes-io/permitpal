@@ -77,7 +77,10 @@ func TestLoginPageLinksTheWebAppManifestAndIcons(t *testing.T) {
 	body := readBody(t, doGet(t, http.DefaultClient, ts.URL+"/login"))
 	for _, want := range []string{
 		`<link rel="manifest" href="/static/site.webmanifest"`,
-		`<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png"`,
+		`<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=2"`,
+		`<link rel="icon" href="/favicon.ico"`,
+		`<link rel="icon" href="/static/icons/favicon.svg"`,
+		`<link rel="mask-icon" href="/static/icons/pinned-tab.svg"`,
 		`<meta name="theme-color" content="#`,
 	} {
 		if !strings.Contains(body, want) {
@@ -130,7 +133,19 @@ func TestWebAppManifestIsServedWithItsIcons(t *testing.T) {
 		t.Fatalf("manifest needs 192x192 and 512x512 icons, got %v", sizes)
 	}
 
-	res = doGet(t, http.DefaultClient, ts.URL+"/static/icons/apple-touch-icon.png")
+	for path, want := range map[string]string{
+		"/favicon.ico":                 "image/x-icon",
+		"/static/icons/favicon.svg":    "image/svg+xml",
+		"/static/icons/pinned-tab.svg": "image/svg+xml",
+	} {
+		res = doGet(t, http.DefaultClient, ts.URL+path)
+		body := readBody(t, res)
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != want || len(body) == 0 {
+			t.Fatalf("GET %s: status=%d type=%q bytes=%d", path, res.StatusCode, res.Header.Get("Content-Type"), len(body))
+		}
+	}
+
+	res = doGet(t, http.DefaultClient, ts.URL+"/static/icons/apple-touch-icon.png?v=2")
 	_ = readBody(t, res)
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" {
 		t.Fatalf("apple-touch-icon: status=%d type=%q", res.StatusCode, res.Header.Get("Content-Type"))

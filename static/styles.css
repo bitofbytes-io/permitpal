@@ -147,7 +147,6 @@ input:not([type=radio]) {
   letter-spacing: -.06em;
   gap: 7px;
 }
-.brand svg { color: #ff5b21; width: 33px; }
 nav { align-self: stretch; gap: clamp(22px, 4vw, 46px); }
 nav a {
   height: 100%;

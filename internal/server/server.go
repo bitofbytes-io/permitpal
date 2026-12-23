@@ -66,6 +66,10 @@ func (s *Server) Router() http.Handler {
 
 	fileServer := http.FileServer(filesOnly{http.Dir("static")})
 	r.Handle("/static/*", http.StripPrefix("/static/", fileServer))
+	r.Get("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/x-icon")
+		http.ServeFile(w, r, "static/icons/favicon.ico")
+	})
 
 	authManager := auth.NewManager(s.cfg)
 	loginLimiter := auth.NewLoginLimiter(maxLoginFailures, loginFailureWindow)
