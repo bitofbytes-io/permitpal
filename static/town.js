@@ -312,6 +312,528 @@ function start(THREE) {
     return { bulb, pool, lit: 0 };
   });
 
+  // Cars. A path is keyframes of [seconds, forward, right, heading°, brake], eased without overshoot.
+  const carShape = (() => {
+    const s = new THREE.Shape();
+    [
+      [-1.55, 0.3],
+      [1.55, 0.3],
+      [1.62, 0.85],
+      [0.75, 1],
+      [-1.6, 1.02],
+    ].forEach((p, i) => (i ? s.lineTo(...p) : s.moveTo(...p)));
+    const g = new THREE.ExtrudeGeometry(s, {
+      depth: 1.2,
+      bevelSize: 0.12,
+      bevelThickness: 0.12,
+      bevelSegments: 2,
+    });
+    g.translate(0, 0, -0.6);
+    return g;
+  })();
+  const cabShape = (() => {
+    const s = new THREE.Shape();
+    [
+      [-1.25, 1],
+      [0.7, 1],
+      [0.25, 1.62],
+      [-0.95, 1.62],
+    ].forEach((p, i) => (i ? s.lineTo(...p) : s.moveTo(...p)));
+    const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelSize: 0.07, bevelThickness: 0.07, bevelSegments: 1 });
+    g.translate(0, 0, -0.5);
+    return g;
+  })();
+  const trim = merge([
+    ...[
+      [-1, 0.72],
+      [1, 0.72],
+      [-1, -0.72],
+      [1, -0.72],
+    ].map(([x, z]) => {
+      const w = cyl(0.34, 0.34, 0.26, 14);
+      w.rotateX(Math.PI / 2);
+      return [w, "#231a3d", x, 0.34, z];
+    }),
+    [box(1.15, 0.1, 0.92), "#ffffff", -0.35, 1.7, 0],
+    [box(0.1, 0.2, 0.34), "#fff6c9", 1.72, 0.72, 0.4],
+    [box(0.1, 0.2, 0.34), "#fff6c9", 1.72, 0.72, -0.4],
+  ]);
+  const glass = new THREE.MeshLambertMaterial({ color: "#3b3560" }),
+    tint = { good: "#0fb3a2", fair: "#ffb81c", bad: "#f0382a", "": "#ffffff" };
+  const beamG = new THREE.CircleGeometry(6, 14, -0.34, 0.68);
+  beamG.rotateX(-Math.PI / 2);
+  const beamM = new THREE.MeshBasicMaterial({
+    color: "#ffe9a8",
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  // Each pair shares geometry and switches together, saving three draws per car.
+  const tailLights = merge([0.45, -0.45].map((z) => [box(0.08, 0.2, 0.34), "#fff", -1.74, 0.76, z]));
+  const indicators = merge([-1.72, 1.7].map((x) => [box(0.12, 0.16, 0.16), "#fff", x, 0.76, 0]));
+  function car(color) {
+    const g = new THREE.Group(),
+      paintM = new THREE.MeshLambertMaterial({ color }),
+      stopM = new THREE.MeshBasicMaterial({ color: "#7a1f2b" }),
+      l = new THREE.MeshBasicMaterial({ color: "#c98a2b" }),
+      r = l.clone();
+    add(carShape, paintM, true, g);
+    add(cabShape, glass, true, g);
+    add(trim, paint, false, g);
+    add(tailLights, stopM, false, g);
+    add(indicators, r, false, g).position.z = 0.7;
+    add(indicators, l, false, g).position.z = -0.7;
+    const b = new THREE.Mesh(beamG, beamM);
+    b.position.set(1.6, 0.14, 0);
+    g.add(b);
+    return {
+      g,
+      paintM,
+      stop: (on) => stopM.color.set(on ? "#ff2a1a" : "#7a1f2b"),
+      sig: (a, on) => {
+        l.color.set(a < 0 && on ? "#ffd23d" : "#a8742a");
+        r.color.set(a > 0 && on ? "#ffd23d" : "#a8742a");
+      },
+    };
+  }
+  function sample(K, t) {
+    let i = 0;
+    while (i < K.length - 2 && t > K[i + 1][0]) i++;
+    const a = K[i],
+      b = K[i + 1],
+      dt = b[0] - a[0],
+      u = Math.min(1, Math.max(0, (t - a[0]) / dt)),
+      out = [];
+    const slope = (k, c) => {
+      if (k <= 0 || k >= K.length - 1)
+        return k <= 0
+          ? (K[1][c] - K[0][c]) / (K[1][0] - K[0][0])
+          : (K[k][c] - K[k - 1][c]) / (K[k][0] - K[k - 1][0]);
+      const p = (K[k][c] - K[k - 1][c]) / (K[k][0] - K[k - 1][0]),
+        q = (K[k + 1][c] - K[k][c]) / (K[k + 1][0] - K[k][0]);
+      return p * q <= 0 ? 0 : (2 * p * q) / (p + q);
+    };
+    for (const c of [1, 2, 3]) {
+      const m0 = slope(i, c) * dt,
+        m1 = slope(i + 1, c) * dt;
+      out.push(
+        (2 * u ** 3 - 3 * u * u + 1) * a[c] +
+          (u ** 3 - 2 * u * u + u) * m0 +
+          (3 * u * u - 2 * u ** 3) * b[c] +
+          (u ** 3 - u * u) * m1,
+      );
+    }
+    return out;
+  }
+  const arc = (t0, t1, cx, cz, r, a0, a1, h0, h1) =>
+    Array.from({ length: 5 }, (_, i) => {
+      const u = i / 4,
+        a = a0 + (a1 - a0) * u;
+      return [t0 + (t1 - t0) * u, cx + r * Math.cos(a), cz + r * Math.sin(a), h0 + (h1 - h0) * u];
+    });
+  const L = 1.6,
+    hill = (x) => (Math.abs(x) < 7 ? (2.3 * (1 + Math.cos((Math.PI * x) / 7))) / 2 : 0);
+  // kind h: along x from node (i,j). kind v: along z. n: centred on the crossing.
+  const ACTS = {
+    "quick-stop": [
+      "h",
+      0,
+      0,
+      [
+        [0, -6.5, L, 0],
+        [1.3, -0.5, L, 0],
+        [1.75, 1.2, L, 0],
+        [3.6, 1.2, L, 0],
+        [5.4, 6.8, L, 0],
+      ],
+      [1.2, 3.6],
+    ],
+    "turn-about": [
+      "h",
+      2,
+      3,
+      [
+        [0, -6, L, 0],
+        [1.4, -1.6, L, 0],
+        [3, 1.3, -1.5, 65],
+        [3.6, 1.3, -1.5, 65],
+        [5, 0.5, 1.2, 115],
+        [5.6, 0.5, 1.2, 115],
+        [7, -2.2, -L, 180],
+        [8.4, -6.8, -L, 180],
+      ],
+      [2.8, 3.7],
+      -1,
+    ],
+    "stop-on-grade": [
+      "v",
+      3,
+      1,
+      [
+        [0, -5.4, L, 0],
+        [2.2, -3.3, L, 0],
+        [5.2, -3.3, L, 0],
+        [7.2, 7, L, 0],
+      ],
+      [1.4, 5.2],
+    ],
+    "start-on-grade": [
+      "v",
+      0,
+      1,
+      [
+        [0, -3.6, L, 0],
+        [2, -3.6, L, 0],
+        [2.5, -3.6, L, 0],
+        [5.4, 7, L, 0],
+      ],
+      [0, 2.1],
+    ],
+    backing: [
+      "h",
+      2,
+      0,
+      [
+        [0, -5.5, L, 0],
+        [1.8, 4.6, L, 0],
+        [2.8, 4.6, L, 0],
+        [6.6, -5.5, L, 0],
+      ],
+      [1.6, 2.8],
+    ],
+    "approach-corner": [
+      "h",
+      0,
+      3,
+      [
+        [0, -6.8, L, 0],
+        [2, 0.5, L, 0],
+        [4.2, 4.6, L, 0],
+        [6, 4.6, L, 0],
+      ],
+      [2, 6],
+      1,
+    ],
+    "right-turns": [
+      "n",
+      1,
+      2,
+      [
+        [0, -13, L, 0],
+        [1.9, -5.2, L, 0],
+        ...arc(2.4, 4, -L - 2.2, L + 2.2, 2.2, -Math.PI / 2, 0, 0, -90),
+        [6, -L, 13, -90],
+      ],
+      [1.3, 2.6],
+      1,
+    ],
+    "left-turns": [
+      "n",
+      3,
+      1,
+      [
+        [0, -13, L, 0],
+        [1.8, -4.4, L, 0],
+        [2.8, -4.2, L, 0],
+        ...arc(3.4, 5.2, -2.6, -2.6, 4.2, Math.PI / 2, 0, 0, 90),
+        [7, L, -13, 90],
+      ],
+      [1.4, 3],
+      -1,
+    ],
+    "traffic-lights": [
+      "n",
+      1,
+      1,
+      [
+        [0, -13, L, 0],
+        [2, -5.4, L, 0],
+        [4.4, -5.4, L, 0],
+        [7, 13, L, 0],
+      ],
+      [1.3, 4.4],
+    ],
+    "use-of-controls": [
+      "v",
+      1,
+      0,
+      [
+        [0, -6.5, L, 0],
+        [6, 6.5, L, 0],
+      ],
+      [9, 9],
+      2,
+    ],
+    starts: [
+      "h",
+      1,
+      0,
+      [
+        [0, -4.5, 2.5, 0],
+        [1.6, -4.5, 2.5, 0],
+        [3.2, -0.5, L, 0],
+        [4.8, 6.8, L, 0],
+      ],
+      [0, 1.6],
+      -1,
+    ],
+    "use-of-lane": [
+      "h",
+      1,
+      3,
+      [
+        [0, -6.8, L, 0],
+        [1.3, -3, L, 0],
+        [2, 0, 0, 14],
+        [2.8, 3, -L, 0],
+        [4, 6.8, -L, 0],
+      ],
+      [9, 9],
+      -1,
+    ],
+    "use-of-brake": [
+      "v",
+      2,
+      0,
+      [
+        [0, -6.8, L, 0],
+        [1.4, -0.6, L, 0],
+        [2.6, 2.6, L, 0],
+        [4, 4, L, 0],
+        [5.6, 4, L, 0],
+      ],
+      [1.2, 6],
+    ],
+    following: [
+      "v",
+      0,
+      2,
+      [
+        [0, -7, L, 0],
+        [5.4, 3, L, 0],
+      ],
+      [9, 9],
+    ],
+    attention: [
+      "v",
+      2,
+      2,
+      [
+        [0, -7, L, 0],
+        [1.8, -2.4, L, 0],
+        [5, -2.4, L, 0],
+        [7, 7, L, 0],
+      ],
+      [1.2, 5],
+    ],
+    "stop-signs": [
+      "n",
+      2,
+      2,
+      [
+        [0, -13, L, 0],
+        [2.2, -5, L, 0],
+        [4.2, -5, L, 0],
+        [6.8, 13, L, 0],
+      ],
+      [1.4, 4.2],
+    ],
+    parking: [
+      "v",
+      3,
+      2,
+      [
+        [0, -6.5, L, 0],
+        [1.8, 3.4, 1.1, 0],
+        [2.6, 3.4, 1.1, 0],
+        [3.9, 1.3, 1.9, 32],
+        [5.2, -0.2, 2.55, 0],
+        [7.6, -0.2, 2.55, 0],
+      ],
+      [1.6, 2.6],
+      1,
+    ],
+  };
+  const initialState = document.getElementById("town-state");
+  const picks = [],
+    cars = JSON.parse(initialState.dataset.town).skills.map(({ key, title }, n) => {
+      const [kind, i, j, K, brake, turn = 0] = ACTS[key],
+        g = new THREE.Group(),
+        c = car("#fff");
+      g.position.set(node(i) + (kind === "h" ? 10 : 0), 0.06, node(j) + (kind === "v" ? 10 : 0));
+      if (kind === "v") g.rotation.y = -Math.PI / 2;
+      g.add(c.g);
+      scene.add(g);
+      const o = {
+        key,
+        title,
+        K,
+        brake,
+        turn,
+        c,
+        g,
+        kind,
+        T: K[K.length - 1][0] + 0.5,
+        phase: rnd() * 6,
+        onHill: key.endsWith("grade"),
+        at: new V3(),
+      };
+      const pick = new THREE.Mesh(box(5, 4, 3.6), new THREE.MeshBasicMaterial({ visible: false }));
+      pick.position.y = 1;
+      pick.userData = o;
+      c.g.add(pick);
+      picks.push(pick);
+      const prop = (list, x = 0, z = 0) => {
+        const m = add(merge(list), paint, true, g);
+        m.position.set(x, 0, z);
+        return m;
+      };
+      if (o.onHill) {
+        const G = [],
+          n = 24;
+        for (let k = 0; k < n; k++) {
+          const a = -7 + (14 * k) / n,
+            b = a + 14 / n,
+            y = (hill(a) + hill(b)) / 2;
+          const s = box(Math.hypot(b - a, hill(b) - hill(a)) + 0.04, 0.16, 6.6);
+          s.rotateZ(Math.atan2(hill(b) - hill(a), b - a));
+          G.push(
+            [s, "#4b4669", (a + b) / 2, y, 0],
+            [
+              box(b - a, Math.max(0.02, y - 0.1), 6.5),
+              "#ff8a5c",
+              (a + b) / 2,
+              Math.max(0.02, y - 0.1) / 2 - 0.04,
+              0,
+            ],
+          );
+          if (k % 5 < 2) {
+            const d = box(b - a, 0.06, 0.22);
+            d.rotateZ(Math.atan2(hill(b) - hill(a), b - a));
+            G.push([d, "#fff", (a + b) / 2, y + 0.11, 0]);
+          }
+        }
+        prop(G);
+      }
+      if (key === "stop-signs") {
+        const s = cyl(0.75, 0.75, 0.14, 8);
+        s.rotateZ(Math.PI / 2);
+        s.rotateX(Math.PI / 8);
+        prop(
+          [
+            [cyl(0.08, 0.08, 3, 6), "#d9d0ea", 0, 1.5, 0],
+            [s, "#e5341f", -0.1, 3, 0],
+            [box(0.05, 0.22, 0.9), "#fff", -0.2, 3, 0],
+          ],
+          -4,
+          4.2,
+        );
+        prop([[box(0.45, 0.06, 2.9), "#fff", -3.4, 0.08, L]]);
+      }
+      if (key === "traffic-lights") {
+        prop(
+          [
+            [cyl(0.12, 0.14, 5.2, 7), "#2b2047", 0, 2.6, 4.2],
+            [box(0.14, 0.14, 3), "#2b2047", 0, 5.2, 2.9],
+            [box(0.7, 2.1, 0.8), "#2b2047", 0, 4.6, L],
+          ],
+          3.6,
+        );
+        o.bulbs = ["#ff3b2a", "#ffc53d", "#35e07f"].map((k, q) => {
+          const m = add(
+            new THREE.SphereGeometry(0.27, 10, 8),
+            new THREE.MeshBasicMaterial({ color: k }),
+            false,
+            g,
+          );
+          m.position.set(3.2, 5.25 - q * 0.64, L);
+          m.userData.on = k;
+          return m;
+        });
+        prop([[box(0.45, 0.06, 2.9), "#fff", -3.6, 0.08, L]]);
+      }
+      if (key === "attention") {
+        prop(Array.from({ length: 6 }, (_, q) => [box(2, 0.06, 0.55), "#fff", 0.6, 0.08, -2.75 + q * 1.1]));
+        o.walker = prop(
+          [
+            [cyl(0.26, 0.4, 1.1, 8), "#e5341f", 0, 0.8, 0],
+            [new THREE.SphereGeometry(0.32, 10, 8), "#ffd9b8", 0, 1.65, 0],
+          ],
+          0.6,
+        );
+      }
+      if (key === "following") {
+        o.lead = car("#ffb3c1");
+        g.add(o.lead.g);
+      }
+      if (key === "parking")
+        for (const x of [3.9, -4.5]) {
+          const p = car(x > 0 ? "#ffb3c1" : "#d9d0ea");
+          p.g.position.set(x, 0, 2.55);
+          g.add(p.g);
+        }
+      if (key === "backing")
+        prop([
+          [cyl(0.05, 0.3, 0.8, 8), "#ff7a1a", -6.6, 0.4, 2.9],
+          [cyl(0.05, 0.3, 0.8, 8), "#ff7a1a", -6.6, 0.4, 0.3],
+        ]);
+      if (key === "use-of-lane") prop([[box(12, 0.06, 0.22), "#ffd15c", 0, 0.06, -3.05]]);
+      o.ring = add(
+        new THREE.RingGeometry(2.1, 2.6, 28),
+        new THREE.MeshBasicMaterial({ color: "#ff3d28", side: 2 }),
+        false,
+        c.g,
+      );
+      o.ring.rotation.x = -Math.PI / 2;
+      o.ring.position.y = 0.13;
+      o.ring.visible = false;
+      if (n % 2) o.phase += 2;
+      return o;
+    });
+  function drive(o, time) {
+    const t = still.matches ? o.T * 0.42 : (time + o.phase) % o.T,
+      r = o.rating,
+      wob = r === "bad" ? 1 : r === "fair" ? 0.28 : 0;
+    // An unrated skill has not been driven yet, so its car waits at the start.
+    let [x, z, a] = sample(o.K, r ? Math.min(t, o.T - 0.5) : 0);
+    if (r) {
+      // Keep a waiting car clear of the kerb while preserving the hill rollback.
+      const i = o.K.findIndex((point) => point[0] > t);
+      const parked = i < 1 || o.K[i].slice(1, 4).every((v, j) => v === o.K[i - 1][j + 1]);
+      const weave = parked ? 0 : wob;
+      z += weave * (Math.sin(t * 3.1) * 0.34 + Math.sin(t * 7.3) * 0.12);
+      a += weave * Math.cos(t * 3.1) * 9;
+      if (o.key === "start-on-grade" && wob)
+        x -= wob * 2.2 * Math.max(0, Math.sin(Math.min(1, t / 2.6) * Math.PI));
+      if (weave === 1 && t < o.T - 1) x += Math.max(-0.4, Math.sin(t * 5) * 0.28);
+    }
+    const g = o.c.g;
+    g.position.set(x, 0, z);
+    g.rotation.set(0, (a * Math.PI) / 180, 0);
+    if (o.onHill) {
+      g.position.y = hill(x) + 0.1;
+      g.rotation.z = Math.atan2(hill(x + 0.3) - hill(x - 0.3), 0.6);
+    }
+    const s = r && !still.matches ? Math.min(1, t / 0.3, (o.T - t) / 0.3) : 1;
+    g.scale.setScalar(Math.max(0.001, s) * (o.on ? 1.12 : 1));
+    const br = r && t > o.brake[0] && t < o.brake[1],
+      blink = Math.sin(time * 9) > 0;
+    o.c.stop(br);
+    o.c.sig(o.turn === 2 ? (t < 3 ? -1 : 1) : o.turn, r && blink);
+    if (o.bulbs) {
+      const k = t < 4.2 ? 0 : t < 6.6 ? 2 : 1;
+      o.bulbs.forEach((b, q) => b.material.color.set(q === k ? b.userData.on : "#4b4669"));
+    }
+    if (o.walker) o.walker.position.z = 3.9 - 7.8 * Math.min(1, Math.max(0, (t - 1.6) / 3.1));
+    if (o.lead) {
+      const [lx] = sample(o.K, r ? Math.min(t, 5.4) : 0);
+      o.lead.g.position.set(lx + (r === "bad" ? 3.8 : 5), 0, L);
+      o.lead.g.scale.setScalar(Math.max(0.001, s));
+    }
+  }
+
+  let clock = 0;
   const view = { az: 0.78, azTo: 0.78, el: 0.76, x: 0, z: 0, tx: 0, tz: 0, zoom: 1, zTo: 1 };
   let W, H;
   function size() {
@@ -382,6 +904,11 @@ function start(THREE) {
       b.body.geometry = state.houses[i] === "n" ? b.nite : b.day;
     });
     lamps.forEach((lamp, i) => (lamp.lit = clamp((state.night - i * 10) / 10)));
+    cars.forEach((o, i) => {
+      const rating = state.skills[i].rating;
+      o.rating = rating === "not_rated" ? "" : rating;
+      o.c.paintM.color.set(tint[o.rating]);
+    });
     if (state.celebrate && !still.matches) ripple = 0;
     plan();
   }
@@ -433,6 +960,11 @@ function start(THREE) {
       prev = ms;
       const k = still.matches ? 1 : 1 - Math.exp(-dt * 4.5);
       updateLots(dt, k);
+      if (!still.matches) {
+        clock += dt;
+        requestDraw();
+      }
+      cars.forEach((o) => drive(o, clock));
       frameCam();
       gl.render(scene, cam);
       if (!stage.dataset.ready) {
