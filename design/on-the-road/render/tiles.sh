@@ -1,0 +1,1 @@
+cd "$1"; for x in $(seq 134 150); do for y in $(seq 198 208); do echo "$x $y"; done; done | xargs -P 24 -n 2 sh -c 'curl -s -f -m 30 -o 9_$0_$1.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/9/$0/$1.png || echo fail $0 $1'

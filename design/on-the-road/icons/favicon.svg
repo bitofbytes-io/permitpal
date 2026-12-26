@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+  <defs>
+    <linearGradient id="pp-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16285a"/>
+      <stop offset=".5" stop-color="#6a4a8c"/>
+      <stop offset=".84" stop-color="#f2718f"/>
+      <stop offset="1" stop-color="#ffb27a"/>
+    </linearGradient>
+    <linearGradient id="pp-ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24345f"/>
+      <stop offset="1" stop-color="#151f3c"/>
+    </linearGradient>
+    <clipPath id="pp-tile"><rect id="tile" width="36" height="36" rx="9"/></clipPath>
+  </defs>
+  <g clip-path="url(#pp-tile)">
+    <path fill="url(#pp-sky)" d="M0 0h36v13.500H0z"/>
+    <path fill="url(#pp-ground)" d="M0 13.500h36V36H0z"/>
+    <path id="route" fill="#ff5f98" d="M16.200 13.500h3.300c1.900 2.500 10.700 3.600 10.700 8.500 0 6.600-14.600 6.700-15.400 14H3.600C4.900 27.200 22 26.500 22.300 21.400c.2-3-4.300-4.400-6.100-7.900z"/>
+  </g>
+</svg>
