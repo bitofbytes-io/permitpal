@@ -77,10 +77,10 @@ func TestLoginPageLinksTheWebAppManifestAndIcons(t *testing.T) {
 	body := readBody(t, doGet(t, http.DefaultClient, ts.URL+"/login"))
 	for _, want := range []string{
 		`<link rel="manifest" href="/static/site.webmanifest"`,
-		`<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=3"`,
-		`<link rel="icon" href="/favicon.ico?v=3"`,
-		`<link rel="icon" href="/static/icons/favicon.svg?v=3"`,
-		`<link rel="mask-icon" href="/static/icons/pinned-tab.svg?v=3" color="#f2558f"`,
+		`<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=4"`,
+		`<link rel="icon" href="/favicon.ico?v=4"`,
+		`<link rel="icon" href="/static/icons/favicon.svg?v=4"`,
+		`<link rel="mask-icon" href="/static/icons/pinned-tab.svg?v=4" color="#38dc91"`,
 		`<meta name="theme-color" content="#070b14"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -123,7 +123,7 @@ func TestWebAppManifestIsServedWithItsIcons(t *testing.T) {
 	}
 	sizes := map[string]bool{}
 	for _, icon := range manifest.Icons {
-		if !strings.HasSuffix(icon.Src, "?v=3") {
+		if !strings.HasSuffix(icon.Src, "?v=4") {
 			t.Errorf("unversioned icon %s", icon.Src)
 		}
 		sizes[icon.Sizes] = true
@@ -149,7 +149,7 @@ func TestWebAppManifestIsServedWithItsIcons(t *testing.T) {
 		}
 	}
 
-	res = doGet(t, http.DefaultClient, ts.URL+"/static/icons/apple-touch-icon.png?v=3")
+	res = doGet(t, http.DefaultClient, ts.URL+"/static/icons/apple-touch-icon.png?v=4")
 	_ = readBody(t, res)
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" {
 		t.Fatalf("apple-touch-icon: status=%d type=%q", res.StatusCode, res.Header.Get("Content-Type"))

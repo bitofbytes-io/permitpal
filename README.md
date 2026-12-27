@@ -112,7 +112,7 @@ Landscape and terrain WebPs in `static/road/v1/` are immutable for one year. Pub
 
 ## Install to the home screen
 
-The sign-in page and browser tab share the road mark in `static/icons/favicon.svg`. After editing it, run `node test-support/browser/render-icons.cjs` with the browser test dependencies installed to refresh the multi-size ICO, PNG logo and home-screen icons. The Safari pinned tab uses a separate hand-drawn SVG. Icon URLs use `?v=3`. An existing home-screen shortcut may need to be added again to show the new mark.
+The sign-in page and browser tab share the road mark in `static/icons/favicon.svg`. After editing it, run `node test-support/browser/render-icons.cjs` with the browser test dependencies installed to refresh the multi-size ICO, PNG logo and home-screen icons. The Safari pinned tab uses a separate hand-drawn SVG. Icon URLs use `?v=4`. An existing home-screen shortcut may need to be added again to show the new mark.
 
 Every page links a web app manifest (`static/site.webmanifest`), a theme color, and an `apple-touch-icon`, so Chrome offers to install PermitPal and iOS Safari uses the icon for "Add to Home Screen". The manifest and its 192, 512, and maskable 512 icons (`static/icons/`) are static files served by the existing `/static/` handler with no login, because browsers fetch the manifest without credentials. The `.webmanifest` extension is registered as `application/manifest+json` in the binary. No configuration is needed. Installation needs HTTPS, which production already uses; `http://localhost` also qualifies in development.
 

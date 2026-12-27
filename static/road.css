@@ -11,11 +11,12 @@
   --muted: #b3c0d6;
   --divider: rgba(140,165,215,.30);
   --input: #6e80a6;
-  --accent: #ff8db4;
-  --day: #f2558f;
+  --accent: #77e9af;
+  --day: #38dc91;
+  --button-ink: #051b14;
   --wk-night: #7f8cf5;
-  --wk-logged: rgb(242 85 143 / 35%);
-  --wk-night-logged: rgb(127 140 245 / 35%);
+  --wk-logged: color-mix(in srgb, var(--day) 35%, transparent);
+  --wk-night-logged: color-mix(in srgb, var(--wk-night) 35%, transparent);
   --good: #76d8ae;
   --fair: #fbc568;
   --bad: #ff9288;
@@ -39,8 +40,8 @@
   font-size: 17px;
 }
 :is(.road,.login-page) :is(.primary,.row-save) {
-  background: linear-gradient(#ff78a6,#ea4884);
-  color: #1a0610;
+  background: linear-gradient(var(--accent),#24c480);
+  color: var(--button-ink);
   min-height: 48px;
   border: none;
   border-radius: 6px;
@@ -48,7 +49,7 @@
   font-weight: 700;
   justify-content: center;
 }
-:is(.road,.login-page) :is(.primary,.row-save):enabled:hover { filter: brightness(1.09); color: #1a0610; }
+:is(.road,.login-page) :is(.primary,.row-save):enabled:hover { filter: brightness(1.09); color: var(--button-ink); }
 :is(.road,.login-page) :is(.primary,.row-save):active { filter: brightness(.94); }
 :is(.road,.login-page) :is(.brand,h2,h3) { font-style: normal; font-weight: 700; letter-spacing: -.01em; }
 :is(.road,.login-page) .brand { gap: 10px; font-size: 23px; }
@@ -56,7 +57,7 @@
 :is(.road,.login-page) .form-error::before, .warning::before, .drive-nudge--stale h2::before,
 .appointment-warnings li::before, .last-entry.stale::before { content: "⚠︎ "; }
 .road :is(.save-feedback,.row-save-feedback,.readiness-ready,.milestone-banner strong)::before { content: "✓ "; }
-.road .row-save-feedback { color: #1a0610; }
+.road .row-save-feedback { color: var(--button-ink); }
 .road .row-save:has(.row-save-feedback) { background: var(--good); }
 .road .top {
   display: flex;
@@ -213,7 +214,7 @@
 .road .step .time-value { flex: 1; width: auto; min-width: 44px; }
 .road .time-value:has(span) { overflow-wrap: anywhere; }
 .road .step button:disabled { opacity: .75; }
-.road .quick .primary { min-height: 52px; box-shadow: inset 0 1px #fff5,0 6px 18px #ed488552; }
+.road .quick .primary { min-height: 52px; box-shadow: inset 0 1px #fff5,0 6px 18px #18c77a45; }
 .road .quick p { font-size: 15px; margin: 0; line-height: 1.32; }
 .road .quick .last-entry { margin-top: 4px; }
 .road .quick .preview { text-wrap: pretty; }
@@ -241,7 +242,7 @@
 #after-dark { stroke: var(--wk-night); filter: drop-shadow(0 0 5px var(--wk-night)); }
 .route-shield, .milestone svg { filter: drop-shadow(0 3px 3px #0008); fill: var(--ink); }
 .route-shield path, .milestone path { fill: #1e3050; stroke: #a9b9d8; stroke-width: 2.5; }
-.reached path, .milestone--reached path { fill: var(--day); stroke: #ffd9e6; }
+.reached path, .milestone--reached path { fill: var(--day); stroke: #d1ffea; }
 .reached text, .milestone--reached text { fill: #0a1020; }
 .map-labels { font: 600 33px var(--sans); fill: var(--ink); stroke: #0b1322; stroke-width: 8; stroke-linejoin: round; paint-order: stroke; }
 .mileage { grid-area: odo; container-type: inline-size; }
@@ -274,7 +275,7 @@
 .usage :is(strong,b) { color: var(--ink); font-weight: 700; }
 .usage .warning { color: var(--fair); }
 .usage .rail { position: relative; height: 9px; background: #202839; border-radius: 6px; margin-top: 6px; overflow: hidden; }
-.rail > * { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(#ff78a6,var(--day)); }
+.rail > * { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(var(--accent),var(--day)); }
 .rail i { opacity: .5; }
 .night .rail > * { background: linear-gradient(#9ba5ff,var(--wk-night)); }
 .appointment-link { padding-top: 16px; min-height: 44px; border-top: 1px solid var(--divider); }
