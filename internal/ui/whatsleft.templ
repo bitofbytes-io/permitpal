@@ -17,59 +17,69 @@ templ WhatsLeft(dashboard model.Dashboard, outOfBand bool) {
 			hx-swap-oob="outerHTML"
 		}
 	>
-		<h2 id="whats-left-heading">What’s left</h2>
-		if hold := dashboard.PermitHold; hold.Ends == nil {
-			<p class="hold-countdown-note">Add your permit issue date to count down the { fmt.Sprint(model.MinPermitHoldMonths) }-month hold.</p>
-		} else if hold.DaysLeft > 0 {
-			<p class="hold-countdown"><strong>{ fmt.Sprint(hold.DaysLeft) }</strong> { daysWord(hold.DaysLeft) } to go</p>
-			<p class="hold-countdown-note">{ fmt.Sprint(model.MinPermitHoldMonths) }-month hold ends { model.DisplayDate(hold.Ends) }</p>
-		} else {
-			<p class="hold-countdown hold-countdown--done"><strong>Hold complete</strong></p>
-			<p class="hold-countdown-note">{ fmt.Sprint(model.MinPermitHoldMonths) }-month hold ended { model.DisplayDate(hold.Ends) }</p>
-		}
-		<section class="appointment" aria-labelledby="appointment-heading">
-			<h3 id="appointment-heading">Road test appointment</h3>
-			if appt := dashboard.Appointment; appt.Date == nil {
-				<p class="hold-countdown-note">Add the date you booked to count down to it.</p>
-			} else if appt.Passed {
-				<p class="hold-countdown hold-countdown--done"><strong>Date has passed</strong></p>
-				<p class="hold-countdown-note">Appointment was { model.DisplayDate(appt.Date) }</p>
-			} else if appt.DaysLeft == 0 {
-				<p class="hold-countdown hold-countdown--done"><strong>Today</strong></p>
-				<p class="hold-countdown-note">Appointment is { model.DisplayDate(appt.Date) }</p>
-			} else {
-				<p class="hold-countdown"><strong>{ fmt.Sprint(appt.DaysLeft) }</strong> { daysWord(appt.DaysLeft) } to go</p>
-				<p class="hold-countdown-note">Appointment is { model.DisplayDate(appt.Date) }</p>
-			}
-			if len(dashboard.Appointment.Warnings) > 0 {
-				<ul class="appointment-warnings">
-					for _, warning := range dashboard.Appointment.Warnings {
-						<li data-warning={ string(warning.Kind) }><strong>Heads up:</strong> { warning.Message }</li>
-					}
-				</ul>
-			}
-		</section>
-		<ul class="road-test-steps">
-			<li>
-				<strong>Be at least 16</strong>
-				<span>The minimum age for a Level 2 license.</span>
-			</li>
-			<li>
-				<strong>6 months with no violations</strong>
-				<span>No moving, seat belt, or cell phone convictions.</span>
-			</li>
-			<li>
-				<strong>Proof of insurance</strong>
-				<span>Bring proof of liability insurance to the DMV.</span>
-			</li>
-			<li>
-				<strong>Schedule the road test</strong>
-				if hold := dashboard.PermitHold; hold.Ends != nil && hold.DaysLeft > 0 {
-					<span>The test date must be { model.DisplayDate(hold.Ends) } or later.</span>
+		<div class="section-heading">
+			<div><h2>Road test</h2><a href="#road_test_date">Edit dates</a></div>
+			<section class="appointment" aria-label="Road test appointment">
+				<h3 id="appointment-heading">Road test</h3>
+				if dashboard.Appointment.Date != nil {
+					<a href="#road_test_date">{ dashboard.Appointment.Date.Format("January 2, 2006") }</a>
 				} else {
-					<span>Book a road test appointment.</span>
+					<a href="#road_test_date">Set a date</a>
 				}
-			</li>
-		</ul>
+				if appt := dashboard.Appointment; appt.Date == nil {
+					<p class="hold-countdown-note">Add the date you booked to count down to it.</p>
+				} else if appt.Passed {
+					<p class="hold-countdown hold-countdown--done"><strong>Date has passed</strong></p>
+					<p class="sr-only">Appointment was { model.DisplayDate(appt.Date) }</p>
+				} else if appt.DaysLeft == 0 {
+					<p class="hold-countdown hold-countdown--done"><strong>Today</strong></p>
+					<p class="sr-only">Appointment is { model.DisplayDate(appt.Date) }</p>
+				} else {
+					<p class="hold-countdown"><strong>{ fmt.Sprint(appt.DaysLeft) }</strong> { daysWord(appt.DaysLeft) } to go</p>
+					<p class="sr-only">Appointment is { model.DisplayDate(appt.Date) }</p>
+				}
+			</section>
+		</div>
+		if len(dashboard.Appointment.Warnings) > 0 {
+			<ul class="appointment-warnings">
+				for _, warning := range dashboard.Appointment.Warnings {
+					<li data-warning={ string(warning.Kind) }><strong>Heads up:</strong> { warning.Message }</li>
+				}
+			</ul>
+		}
+		<div class="remaining">
+			<h2 id="whats-left-heading">What’s left</h2>
+			if hold := dashboard.PermitHold; hold.Ends == nil {
+				<p class="hold-countdown-note">Add your permit issue date to count down the { fmt.Sprint(model.MinPermitHoldMonths) }-month hold.</p>
+			} else if hold.DaysLeft > 0 {
+				<p class="hold-countdown"><strong>{ fmt.Sprint(hold.DaysLeft) }</strong> { daysWord(hold.DaysLeft) } to go</p>
+				<p class="hold-countdown-note">{ fmt.Sprint(model.MinPermitHoldMonths) }-month hold ends { model.DisplayDate(hold.Ends) }</p>
+			} else {
+				<p class="hold-countdown hold-countdown--done"><strong>Hold complete</strong></p>
+				<p class="hold-countdown-note">{ fmt.Sprint(model.MinPermitHoldMonths) }-month hold ended { model.DisplayDate(hold.Ends) }</p>
+			}
+			<ul class="road-test-steps">
+				<li>
+					<strong>Be at least 16</strong>
+					<span>The minimum age for a Level 2 license.</span>
+				</li>
+				<li>
+					<strong>6 months with no violations</strong>
+					<span>No moving, seat belt, or cell phone convictions.</span>
+				</li>
+				<li>
+					<strong>Proof of insurance</strong>
+					<span>Bring proof of liability insurance to the DMV.</span>
+				</li>
+				<li>
+					<strong>Schedule the road test</strong>
+					if hold := dashboard.PermitHold; hold.Ends != nil && hold.DaysLeft > 0 {
+						<span>The test date must be { model.DisplayDate(hold.Ends) } or later.</span>
+					} else {
+						<span>Book a road test appointment.</span>
+					}
+				</li>
+			</ul>
+		</div>
 	</section>
 }

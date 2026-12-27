@@ -62,7 +62,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
 (async () => {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ hasTouch: scenario === "town" || scenario === "minutes" });
+    const page = await browser.newPage({ hasTouch: scenario === "road" || scenario === "minutes" });
     if (scenario === "save-feedback" || scenario === "cumulative-limit") {
       await page.emulateMedia({ reducedMotion: "reduce" });
     }
@@ -107,14 +107,14 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       const row = page.locator("#requirement-" + key);
       if (!await row.locator("[name=notes]").isVisible()) await row.locator(".skill-link").click();
     }
-    const town = page.locator("#town");
-    const waitTown = (name, value) => page.waitForFunction(
-      ([key, expected]) => document.getElementById("town").dataset[key] === expected, [name, String(value)],
+    const road = page.locator("#road");
+    const waitRoad = (name, value) => page.waitForFunction(
+      ([key, expected]) => document.getElementById("road").dataset[key] === expected, [name, String(value)],
     );
     if (scenario === "original-checklist") {
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await waitTown("ready", true);
-      assert.ok(await town.locator("canvas").isVisible());
+      await waitRoad("ready", true);
+
       const rows = page.locator(".checklist-row");
       const ids = await rows.evaluateAll(rows => rows.map(row => row.id));
       assert.equal(ids.length, 13);
@@ -122,8 +122,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       for (const id of ids) {
         const key = id.slice("requirement-".length);
         await page.locator("#" + id + " .skill-link").click();
-        await waitTown("selected", key);
-        assert.equal(await page.locator("#edit-skill").getAttribute("href"), "#" + id);
+        assert.ok(await page.locator("#" + id + " [name=notes]").isVisible());
         assert.equal(await page.locator("#" + id).getAttribute("action"), "/save/requirements/" + key);
       }
       assert.deepEqual(problems, []);
@@ -131,24 +130,16 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     }
     if (scenario === "fallback") {
       // Both failures still allow real, guarded saves through the same queue.
-      await page.route("**/static/town.js", route => route.fulfill({ status: 404 }));
+      await page.route("**/static/road.js", route => route.fulfill({ status: 404 }));
       await page.reload();
       await page.waitForFunction(() => window.htmx);
-      assert.equal(await town.locator("canvas").isHidden(), true);
-      assert.equal(await town.locator("h1").isVisible(), true);
+      assert.equal(await road.locator("h1").isVisible(), true);
       await settle(page, () => page.getByRole("button", { name: "Add 1 hour" }).click());
       await page.unrouteAll();
-      await page.addInitScript(() => {
-        const context = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function(type, ...args) {
-          return type.startsWith("webgl") ? null : context.call(this, type, ...args);
-        };
-      });
-      const warning = page.waitForEvent("console", msg => msg.text().includes("Town unavailable"));
+      await page.route("**/static/road/**", route => route.abort());
       await page.reload();
-      await warning;
       await page.waitForFunction(() => window.htmx);
-      assert.equal(await town.locator("canvas").isHidden(), true);
+      assert.ok(await road.locator("h1").isVisible());
       await page.getByRole("button", { name: "Decrease Daytime" }).click();
       await page.getByRole("button", { name: "Decrease Daytime" }).click();
       await page.getByRole("button", { name: "Increase Night" }).click();
@@ -158,74 +149,128 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.deepEqual(problems, []);
       return;
     }
-    if (scenario === "town") {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await waitTown("ready", true);
-      assert.match(await town.innerText(), /Tap a car to see its maneuver/);
-      await page.emulateMedia({ reducedMotion: "no-preference" });
-      const scroll = () => page.evaluate(() => scrollY);
-      const before = await scroll();
-      // Projected centre of the white Parking car at 390 by 844.
-      await town.locator("canvas").tap({ position: { x: 233, y: 339 } });
-      await waitTown("selected", "parking");
-      assert.equal(new URL(page.url()).hash, "#requirement-parking");
-      await waitTown("demo", "parking");
-      assert.equal(await scroll(), before);
-      await waitTown("demo", "");
-      await page.waitForTimeout(500);
-      assert.equal(await town.getAttribute("data-demo"), "", "demo looped");
-      await page.getByRole("link", { name: "Edit Parking" }).click();
-      const parking = page.locator("#requirement-parking");
-      assert.ok(await scroll() > before);
-      assert.ok(await parking.locator("[name=notes]").isVisible());
-      const box = await parking.boundingBox();
-      assert.ok(box.y >= 0 && box.y < 844, "phone edit missed the skill");
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.keyboard.press("Escape");
-      await waitTown("selected", "");
-      await openSkill("backing");
-      await waitTown("selected", "backing");
-      await page.evaluate(() => scrollTo(0, 0));
-      await page.waitForTimeout(350);
-      assert.equal(await town.getAttribute("data-demo"), "");
-      assert.equal(await page.locator("#requirement-backing input:checked").count(), 0);
-      await page.getByRole("button", { name: "Whole town" }).click();
-      assert.equal(new URL(page.url()).hash, "");
-      await page.emulateMedia({ colorScheme: "light" });
-      await page.getByRole("button", { name: "Make it night" }).click();
-      await page.reload();
-      await waitTown("ready", true);
-      assert.equal(await page.locator("html").getAttribute("data-sky"), "night");
-      // The unrated hint wraps on small phones. Keep it clear of the town's
-      // labels in portrait and when the board shifts beside it in landscape.
-      for (const [width, height] of [[320, 568], [667, 375], [390, 844]]) {
+    if (scenario === "road") {
+      await waitRoad("ready", true);
+      await waitRoad("scene", "mountains");
+      await waitRoad("lamps", 0);
+      assert.match(await road.locator("h1").innerText(), /Hayesville\s+in 1 h 20 m/);
+      assert.deepEqual(await road.locator(".destination-row span").allTextContents(),
+        ["Hayesville", "1 h 20 m", "Franklin", "4 h 30 m", "Manteo", "60 h"]);
+      for (const [width, height] of [[320, 640], [390, 844], [667, 375], [768, 1024],
+        [1366, 650], [1440, 940], [1920, 1080]]) {
         await page.setViewportSize({ width, height });
         await page.evaluate(() => document.fonts.ready);
-        await page.waitForFunction(() => {
-          const title = document.querySelector("#town-head").getBoundingClientRect();
-          const tags = [...document.querySelectorAll("#tags .tag")].filter(el => el.checkVisibility({ visibilityProperty: true }));
-          return tags.some(el => el.classList.contains("test")) && tags.every(el => {
-            const box = el.getBoundingClientRect();
-            return box.top >= title.bottom + 8 || box.left >= title.right + 8;
-          });
-        }, null, { timeout: 5000 });
-        const stage = await town.boundingBox();
-        const controls = await page.locator(".town-tools").boundingBox();
-        const tabs = await page.locator(".top").boundingBox();
-        assert.ok(controls.y - (stage.y + stage.height) >= 12, "controls touch the town");
-        assert.ok(tabs.y - (controls.y + controls.height) >= 12, "controls touch the tabs");
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "mobile page overflows");
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        assert.ok(await page.evaluate(() => {
+          const sign = document.querySelector(".road-sign").getBoundingClientRect();
+          const box = document.querySelector(".landscape img").getBoundingClientRect();
+          const [w,x,y,sw,sh] = innerWidth < 600 ? [390,184,98,192,84] : [1920,1240,96,392,222];
+          const scale = box.width / w;
+          const close = (a,b) => Math.abs(a-b) < 1;
+          return close(sign.left, box.left + x * scale) && close(sign.top, box.top + y * scale)
+            && close(sign.width, sw * scale) && close(sign.height, sh * scale)
+            && Array.from(document.querySelectorAll(".destination-row span")).every(span => {
+              const r = span.getBoundingClientRect();
+              return r.left > sign.left && r.right < sign.right && r.top > sign.top && r.bottom < sign.bottom;
+            });
+        }), "sign alignment at " + width);
+        if (width === 1366) {
+          const add = await page.locator("#drive-form .primary").boundingBox();
+          assert.ok(add.y > 0 && add.y + add.height <= height, "Add below viewport");
+        }
       }
-      await page.evaluate(() => document.querySelector("#town canvas").dispatchEvent(new Event("webglcontextlost")));
-      assert.equal(await town.locator("canvas").isHidden(), true);
-      assert.equal(await page.locator("#drive-form .primary").isEnabled(), true);
+      await page.locator('nav a[href="#skills"]').click();
+      await page.locator('nav a[href="#today"]').click();
+      assert.equal(await page.evaluate(() => scrollY), 0);
       assert.deepEqual(problems, []);
       return;
     }
+
+    if (scenario === "image-budget") {
+      for (const [width, height, scale, budget, view] of [[390,844,3,350000,"phone"], [1440,940,2,700000,"desk"]]) {
+        // Isolate the HTTP cache. Playwright request routing disables it.
+        const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale,
+          storageState: await page.context().storageState() });
+        const tab = await context.newPage();
+        const frames = new Set();
+        tab.on("request", request => {
+          const path = new URL(request.url()).pathname;
+          if (/-(desk|phone)-/.test(path)) frames.add(path);
+        });
+        const visit = async () => {
+          await tab.goto(baseURL + "/");
+          await tab.waitForSelector('#road[data-ready="true"]');
+          return tab.evaluate(() => performance.getEntriesByType("resource")
+            .filter(entry => /\.(webp|svg|png|jpe?g)(\?|$)/.test(entry.name))
+            .reduce((n, entry) => n + entry.transferSize, 0));
+        };
+        const bytes = await visit();
+        assert.deepEqual([...frames].sort(), [6,7].map(n => "/static/road/v1/city-" + view + "-" + n + ".webp"));
+        assert.ok(bytes > 0 && bytes <= budget, view + " loaded " + bytes + " image bytes");
+        assert.equal(await tab.evaluate(() => [...document.images].every(img => img.naturalWidth > 0)), true);
+        await tab.goto("about:blank");
+        assert.equal(await visit(), 0, "images downloaded again");
+        await context.close();
+      }
+      return;
+    }
+
+    if (scenario === "crossing") {
+      await waitRoad("ready", true);
+      await waitRoad("scene", "city");
+      await waitRoad("lamps", 6);
+      const scene = page.locator(".scene");
+      const start = await page.locator("#car").getAttribute("transform");
+      for (let i = 0; i < 6; i++) await page.getByRole("button", { name: "Increase Night" }).click();
+      await waitRoad("draft", 240);
+      await settle(page, () => page.locator("#drive-form .primary").click());
+      await waitRoad("minutes", 2400);
+      await waitRoad("scene", "coast");
+      await waitRoad("lamps", 9);
+      assert.match(await scene.locator("img").first().getAttribute("src"), /coast-desk-9/);
+      assert.match(await road.locator("h1").innerText(), /Rocky Mount/);
+      assert.notEqual(await page.locator("#car").getAttribute("transform"), start);
+      await page.locator("#total_hours").fill("36");
+      await page.locator("#night_hours").fill("6.5");
+      await saveProgress();
+      await waitRoad("minutes", 2160);
+      await waitRoad("scene", "city");
+      await waitRoad("lamps", 6);
+      assert.equal(await page.locator("#car").getAttribute("transform"), start);
+      assert.match(await scene.locator("img").last().getAttribute("src"), /city-desk-7/);
+      assert.deepEqual(problems, []);
+      return;
+    }
+
+    if (scenario === "keyboard") {
+      // 1440 x 940 at twice normal zoom has a 720 x 470 CSS viewport.
+      await page.setViewportSize({width: 720, height: 470});
+      const add = page.locator("#drive-form .primary");
+      for (let i = 0; i < 25 && !await add.evaluate(el => el === document.activeElement); i++)
+        await page.keyboard.press("Tab");
+      assert.ok(await add.evaluate(el => el === document.activeElement));
+      await settle(page, () => page.keyboard.press("Enter"));
+      await waitRoad("minutes", 60);
+      const native = await browser.newPage({ javaScriptEnabled: false,
+        storageState: await page.context().storageState(), viewport: {width: 390, height: 844} });
+      await native.goto(baseURL + "/");
+      await native.getByLabel("Daytime hours").fill("0");
+      await native.getByLabel("Night hours", {exact:true}).fill("1:00");
+      const [response] = await Promise.all([
+        native.waitForResponse(r => r.url() === baseURL + "/save/drive"),
+        native.locator("#drive-form .primary").press("Enter"),
+      ]);
+      assert.equal(response.status(), 303);
+      await native.waitForSelector('#road[data-minutes="120"][data-lamps="1"]');
+      await native.close();
+      assert.deepEqual(problems, []);
+      return;
+    }
+
     if (scenario === "minutes") {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.setViewportSize({ width: 320, height: 640 });
-      await waitTown("ready", true);
+      await waitRoad("ready", true);
       const drive = page.locator("#drive-form");
       const button = name => drive.getByRole("button", { name });
       const dialog = page.getByRole("dialog");
@@ -250,14 +295,13 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await button(/Edit Night time/).tap();
       await mins.fill("17");
       await mins.press("Enter");
-      await waitTown("ghosts", 62);
+      await waitRoad("draft", 62);
       assert.equal(await page.locator("#total_hours").inputValue(), "0.0");
       await settle(page, () => button("Add 1 h 2 min").tap());
-      // The renderer pauses while the phone is scrolled down to the form.
       await page.evaluate(() => scrollTo(0, 0));
-      await waitTown("houses", 62);
+      await waitRoad("minutes", 62);
       await page.reload();
-      await waitTown("houses", 62);
+      await waitRoad("minutes", 62);
       assert.equal(await page.locator("#total_hours").inputValue(), "1:02");
       assert.equal(await page.locator("#night_hours").inputValue(), "0:17");
       await page.locator("#road_test_date").fill("2028-03-15");
@@ -267,7 +311,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await apply.tap();
       await settle(page, () => button("Add 1 min").tap());
       await page.evaluate(() => scrollTo(0, 0));
-      await waitTown("houses", 63);
+      await waitRoad("minutes", 63);
       assert.equal(await page.locator("#total_hours").inputValue(), "1:03");
       assert.equal(await page.locator("#road_test_date").inputValue(), "2028-03-15");
       assert.deepEqual(problems, []);
@@ -276,12 +320,12 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     if (scenario === "instruments") {
       const drive = page.locator("#drive-form");
       const button = name => drive.getByRole("button", { name });
-      await waitTown("ready", true);
-      await waitTown("houses", 0);
+      await waitRoad("ready", true);
+      await waitRoad("minutes", 0);
       await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
       await button("Increase Night").click();
-      await waitTown("ghosts", 90);
-      assert.equal(await town.getAttribute("data-houses"), "0", "a pending drive built houses");
+      await waitRoad("draft", 90);
+      assert.equal(await road.getAttribute("data-minutes"), "0", "a pending drive changed credited minutes");
       assert.match(await drive.innerText(), /1 h 30 min total, including 30 min at night/);
       await captureScreenshots(page, "-preview");
 
@@ -289,22 +333,21 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await page.route("**/save/drive", route => route.fulfill({ status: 400, body: "Please retry" }));
       await settle(page, () => button("Add 1 h 30 min").click());
       assert.deepEqual(await alerts(drive), ["Please retry"]);
-      assert.equal(await town.getAttribute("data-houses"), "0");
-      assert.equal(await town.getAttribute("data-ghosts"), "90");
+      assert.equal(await road.getAttribute("data-minutes"), "0");
+      assert.equal(await road.getAttribute("data-draft"), "90");
       await page.unrouteAll();
 
       // Count values written by the renderer, including intermediate frames.
       await page.evaluate(() => {
-        const el = document.getElementById("town");
+        const el = document.getElementById("road");
         window.drawn = [];
-        new MutationObserver(() => window.drawn.push(Number(el.dataset.houses)))
-          .observe(el, { attributes: true, attributeFilter: ["data-houses"] });
+        new MutationObserver(() => window.drawn.push(Number(el.dataset.minutes)))
+          .observe(el, { attributes: true, attributeFilter: ["data-minutes"] });
       });
       await settle(page, () => button("Add 1 h 30 min").click());
-      await waitTown("houses", 90);
-      assert.ok(await page.evaluate(() => window.drawn.some(n => n > 0 && n < 90)), "houses jumped to the end");
-      assert.equal(await town.getAttribute("data-ghosts"), "0");
-      assert.equal(await page.locator("html").getAttribute("data-sky"), "day");
+      await waitRoad("minutes", 90);
+      assert.ok(await page.evaluate(() => window.drawn.some(n => n > 0 && n < 90)), "minutes jumped to the end");
+      assert.equal(await road.getAttribute("data-draft"), "0");
       assert.equal(await page.locator("#total_hours").inputValue(), "1.5");
       assert.equal(await page.locator("#night_hours").inputValue(), "0.5");
       assert.deepEqual(await statuses(panel), ["Progress saved"]);
@@ -331,14 +374,26 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.equal(await button("Decrease Daytime").isDisabled(), true);
       assert.match(await drive.innerText(), /2 h total, including 1 h at night/);
       await settle(page, () => button("Add 30 min").click());
-      await waitTown("houses", 120);
-      assert.deepEqual(await page.evaluate(() => window.drawn), [120], "reduced motion animated houses");
-      assert.equal(await page.locator("html").getAttribute("data-sky"), "night");
+      await waitRoad("minutes", 120);
+      assert.deepEqual(await page.evaluate(() => window.drawn), [120], "reduced motion animated minutes");
       assert.equal(await page.locator("#night_hours").inputValue(), "1.0");
       assert.equal(await page.locator("#total_hours").inputValue(), "2.0");
-      assert.match(await drive.innerText(), /2 h \/ 10 h/);
+      assert.match(await page.locator(".credit-meter.week").innerText(), /2 h of 10 h/);
+      await waitRoad("lamps", 1);
       await page.reload();
-      await waitTown("houses", 120);
+      await waitRoad("minutes", 120);
+      // Night credit can displace daytime credit in a full week.
+      await page.locator("#total_hours").fill("10");
+      await saveProgress();
+      await waitRoad("minutes", 600);
+      await button("Increase Night").click();
+      await button("Increase Night").click();
+      await waitRoad("draft", 0);
+      assert.equal(await page.locator(".night .rail i").evaluate(el => el.style.width), "20%");
+      await settle(page, () => button("Add 1 hour").click());
+      await waitRoad("lamps", 2);
+      assert.equal(await road.getAttribute("data-minutes"), "600");
+      assert.equal(await page.locator("#total_hours").inputValue(), "11.0");
       await page.locator('nav a[href="#skills"]').click();
       await page.locator('#practice-focus a[href="#requirement-quick-stop"]').click();
       assert.equal(await page.locator("#requirement-quick-stop:target").isVisible(), true);

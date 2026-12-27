@@ -70,19 +70,6 @@ func townData(d model.Dashboard) townState {
 	return s
 }
 
-func ratingText(r model.RequirementRating) string {
-	switch r {
-	case model.RatingBad:
-		return "Bad"
-	case model.RatingFair:
-		return "Fair"
-	case model.RatingGood:
-		return "Good"
-	default:
-		return "Not rated"
-	}
-}
-
 func allUnrated(reqs []model.Requirement) bool {
 	for _, r := range reqs {
 		if r.Rating != model.RatingNotRated {

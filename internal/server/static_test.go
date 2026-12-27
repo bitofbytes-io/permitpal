@@ -77,11 +77,11 @@ func TestLoginPageLinksTheWebAppManifestAndIcons(t *testing.T) {
 	body := readBody(t, doGet(t, http.DefaultClient, ts.URL+"/login"))
 	for _, want := range []string{
 		`<link rel="manifest" href="/static/site.webmanifest"`,
-		`<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=2"`,
-		`<link rel="icon" href="/favicon.ico"`,
-		`<link rel="icon" href="/static/icons/favicon.svg"`,
-		`<link rel="mask-icon" href="/static/icons/pinned-tab.svg"`,
-		`<meta name="theme-color" content="#`,
+		`<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=3"`,
+		`<link rel="icon" href="/favicon.ico?v=3"`,
+		`<link rel="icon" href="/static/icons/favicon.svg?v=3"`,
+		`<link rel="mask-icon" href="/static/icons/pinned-tab.svg?v=3" color="#f2558f"`,
+		`<meta name="theme-color" content="#070b14"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("login page is missing %q: %s", want, body)
@@ -104,11 +104,12 @@ func TestWebAppManifestIsServedWithItsIcons(t *testing.T) {
 	}
 
 	var manifest struct {
-		Name       string `json:"name"`
-		StartURL   string `json:"start_url"`
-		Display    string `json:"display"`
-		ThemeColor string `json:"theme_color"`
-		Icons      []struct {
+		Name            string `json:"name"`
+		StartURL        string `json:"start_url"`
+		Display         string `json:"display"`
+		BackgroundColor string `json:"background_color"`
+		ThemeColor      string `json:"theme_color"`
+		Icons           []struct {
 			Src   string `json:"src"`
 			Sizes string `json:"sizes"`
 			Type  string `json:"type"`
@@ -117,11 +118,14 @@ func TestWebAppManifestIsServedWithItsIcons(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &manifest); err != nil {
 		t.Fatalf("manifest is not valid JSON: %v", err)
 	}
-	if manifest.Name == "" || manifest.StartURL != "/" || manifest.Display != "standalone" || manifest.ThemeColor == "" {
+	if manifest.Name == "" || manifest.StartURL != "/" || manifest.Display != "standalone" || manifest.ThemeColor != "#070b14" || manifest.BackgroundColor != "#070b14" {
 		t.Fatalf("manifest is missing installability fields: %+v", manifest)
 	}
 	sizes := map[string]bool{}
 	for _, icon := range manifest.Icons {
+		if !strings.HasSuffix(icon.Src, "?v=3") {
+			t.Errorf("unversioned icon %s", icon.Src)
+		}
 		sizes[icon.Sizes] = true
 		res := doGet(t, http.DefaultClient, ts.URL+icon.Src)
 		_ = readBody(t, res)
@@ -145,7 +149,7 @@ func TestWebAppManifestIsServedWithItsIcons(t *testing.T) {
 		}
 	}
 
-	res = doGet(t, http.DefaultClient, ts.URL+"/static/icons/apple-touch-icon.png?v=2")
+	res = doGet(t, http.DefaultClient, ts.URL+"/static/icons/apple-touch-icon.png?v=3")
 	_ = readBody(t, res)
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" {
 		t.Fatalf("apple-touch-icon: status=%d type=%q", res.StatusCode, res.Header.Get("Content-Type"))

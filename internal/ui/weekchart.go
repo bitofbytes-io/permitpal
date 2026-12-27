@@ -92,7 +92,7 @@ func drawWeekChart(chart model.WeekCreditChart) weekChartDrawing {
 			Class: "week-column",
 			Title: weekBarTitle(week),
 			Day: weekChartText{
-				X: f1(center), Y: f1(baseline + 14), Text: strconv.Itoa(week.Starts.Day()),
+				X: percentX(center), Y: percentY(baseline), DY: "18", Text: strconv.Itoa(week.Starts.Day()),
 				Class: "week-label", Anchor: "middle",
 			},
 		}
@@ -103,7 +103,7 @@ func drawWeekChart(chart model.WeekCreditChart) weekChartDrawing {
 		}
 		if i == 0 || week.Starts.Month() != chart.Weeks[i-1].Starts.Month() {
 			column.Month = weekChartText{
-				X: f1(center), Y: f1(baseline + 28), Text: week.Starts.Format("Jan"),
+				X: percentX(center), Y: percentY(baseline), DY: "36", Text: week.Starts.Format("Jan"),
 				Class: "week-month", Anchor: "middle",
 			}
 		}
@@ -158,6 +158,10 @@ func flagPoints(center, top float64) string {
 	return fmt.Sprintf("%s,%s %s,%s %s,%s", f1(center), f1(y), f1(center-4), f1(y+6), f1(center+4), f1(y+6))
 }
 
+// Scale the plot to the available width while keeping the labels in CSS pixels.
+func percentX(x float64) string { return f1(x*100/weekChartWidth) + "%" }
+func percentY(y float64) string { return f1(y*100/weekChartHeight) + "%" }
+
 func axisLabel(y float64, text string, cap bool) weekChartText {
 	class := "week-axis-label"
 	dy := "-3"
@@ -165,9 +169,9 @@ func axisLabel(y float64, text string, cap bool) weekChartText {
 		class = "week-axis-label week-axis-label--cap"
 	}
 	if y < weekPlotTop+12 {
-		dy = "9"
+		dy = "12"
 	}
-	return weekChartText{X: f1(weekPlotLeft - 4), Y: f1(y), DY: dy, Text: text, Class: class, Anchor: "end"}
+	return weekChartText{X: percentX(weekPlotLeft - 4), Y: percentY(y), DY: dy, Text: text, Class: class, Anchor: "end"}
 }
 
 func weekBarTitle(week model.WeekCreditBar) string {
@@ -217,7 +221,7 @@ func weekChartSummary(chart model.WeekCreditChart) string {
 }
 
 func weekChartNote(chart model.WeekCreditChart) string {
-	return fmt.Sprintf("Wide bars are total hours and narrow bars are night hours, for the last %d Monday–Sunday entry weeks. Filled color is credited. Pale color above it was logged and did not count. A red mark is a week over the %d-hour cap.", len(chart.Weeks), model.WeeklyHourCap)
+	return fmt.Sprintf("Last %d weeks. Wide bars show totals, narrow bars show night hours. Faded tips show time over the %d-hour cap.", len(chart.Weeks), model.WeeklyHourCap)
 }
 
 func weekStart(week model.WeekCreditBar) *time.Time {

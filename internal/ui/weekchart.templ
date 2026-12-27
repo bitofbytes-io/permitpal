@@ -18,33 +18,39 @@ templ WeekCreditChart(chart model.WeekCreditChart) {
 				<li><span class="week-swatch week-swatch--night-logged" aria-hidden="true"></span> Logged night</li>
 				<li><span class="week-swatch week-swatch--capped" aria-hidden="true"></span> Capped week</li>
 			</ul>
-			<svg class="week-chart-svg" viewBox={ draw.ViewBox } role="img" aria-labelledby="week-chart-title">
+			<svg class="week-chart-svg" role="img" aria-labelledby="week-chart-title">
 				<title id="week-chart-title">{ weekChartTitle(chart) }</title>
-				<line class="week-cap-line" x1={ draw.CapLine.X1 } y1={ draw.CapLine.Y1 } x2={ draw.CapLine.X2 } y2={ draw.CapLine.Y2 }></line>
-				<line class="week-axis" x1={ draw.Axis.X1 } y1={ draw.Axis.Y1 } x2={ draw.Axis.X2 } y2={ draw.Axis.Y2 }></line>
+				<svg viewBox={ draw.ViewBox } preserveAspectRatio="none">
+					<line class="week-cap-line" x1={ draw.CapLine.X1 } y1={ draw.CapLine.Y1 } x2={ draw.CapLine.X2 } y2={ draw.CapLine.Y2 }></line>
+					<line class="week-axis" x1={ draw.Axis.X1 } y1={ draw.Axis.Y1 } x2={ draw.Axis.X2 } y2={ draw.Axis.Y2 }></line>
+					for _, column := range draw.Columns {
+						<g class={ column.Class }>
+							<title>{ column.Title }</title>
+							for _, bar := range column.Bars {
+								<rect class={ bar.Class } x={ bar.X } y={ bar.Y } width={ bar.W } height={ bar.H }></rect>
+							}
+							if column.Flag != "" {
+								<polygon class="week-flag" points={ column.Flag }></polygon>
+							}
+						</g>
+					}
+				</svg>
 				for _, label := range draw.Labels {
-					<text class={ label.Class } x={ label.X } y={ label.Y } dy={ label.DY } text-anchor={ label.Anchor } font-size="10">{ label.Text }</text>
+					<text class={ label.Class } x={ label.X } y={ label.Y } dy={ label.DY } text-anchor={ label.Anchor }>{ label.Text }</text>
 				}
 				for _, column := range draw.Columns {
-					<g class={ column.Class }>
-						<title>{ column.Title }</title>
-						for _, bar := range column.Bars {
-							<rect class={ bar.Class } x={ bar.X } y={ bar.Y } width={ bar.W } height={ bar.H }></rect>
-						}
-						if column.Flag != "" {
-							<polygon class="week-flag" points={ column.Flag }></polygon>
-						}
-						<text class={ column.Day.Class } x={ column.Day.X } y={ column.Day.Y } text-anchor={ column.Day.Anchor } font-size="11">{ column.Day.Text }</text>
-						if column.Month.Text != "" {
-							<text class={ column.Month.Class } x={ column.Month.X } y={ column.Month.Y } text-anchor={ column.Month.Anchor } font-size="10">{ column.Month.Text }</text>
-						}
-					</g>
+					<text class={ column.Day.Class } x={ column.Day.X } y={ column.Day.Y } dy={ column.Day.DY } text-anchor={ column.Day.Anchor }>{ column.Day.Text }</text>
+					if column.Month.Text != "" {
+						<text class={ column.Month.Class } x={ column.Month.X } y={ column.Month.Y } dy={ column.Month.DY } text-anchor={ column.Month.Anchor }>{ column.Month.Text }</text>
+					}
 				}
 			</svg>
 			<p class="week-chart-summary">{ weekChartSummary(chart) }</p>
 			<details class="week-values-disclosure">
 				<summary>Exact hours by week</summary>
-				@weekHoursTable(chart)
+				<div class="week-scroll" role="region" aria-label="Weekly hours table" tabindex="0">
+					@weekHoursTable(chart)
+				</div>
 			</details>
 			// The disclosure is for sighted keyboard users. This copy stays in the
 			// page so a screen reader can read every week without opening it.
