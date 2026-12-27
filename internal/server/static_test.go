@@ -204,3 +204,27 @@ func TestStaticFilesServeWithoutDirectoryListings(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyRoadFilesAreImmutable(t *testing.T) {
+	t.Chdir("../..")
+	ts := newTestServer(t)
+	defer ts.Close()
+	for _, tc := range []struct {
+		path   string
+		status int
+		cache  string
+	}{
+		{"road/v1/relief.webp", 200, "public, max-age=31536000, immutable"},
+		{"road/v1/missing.webp", 404, ""},
+		{"road/v1/", 404, ""},
+		{"road/../styles.css", 200, ""},
+		{"styles.css", 200, ""},
+		{"icons/favicon.svg", 200, ""},
+	} {
+		res := doGet(t, http.DefaultClient, ts.URL+"/static/"+tc.path)
+		body := readBody(t, res)
+		if got := res.Header.Get("Cache-Control"); got != tc.cache || res.StatusCode != tc.status || (tc.status == 404 && body != "404 page not found\n") {
+			t.Errorf("%s: %d cache %q body %.40s", tc.path, res.StatusCode, got, body)
+		}
+	}
+}

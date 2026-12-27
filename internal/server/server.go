@@ -64,8 +64,7 @@ func (s *Server) Router() http.Handler {
 	r.Get("/health", handler.Health)
 	r.Get("/ready", handler.Ready(s.store))
 
-	fileServer := http.FileServer(filesOnly{http.Dir("static")})
-	r.Handle("/static/*", http.StripPrefix("/static/", fileServer))
+	r.Handle("/static/*", staticFiles())
 	r.Get("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/x-icon")
 		http.ServeFile(w, r, "static/icons/favicon.ico")

@@ -4,6 +4,8 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"path"
+	"strings"
 )
 
 // Go's built-in table has no .webmanifest entry and falls back to the host's
@@ -32,4 +34,26 @@ func (f filesOnly) Open(name string) (http.File, error) {
 		return nil, err
 	}
 	return file, nil
+}
+
+// Cache successful versioned art only. During a rolling deploy an older
+// replica can legitimately return a 404 for a new scene.
+type roadResponse struct{ http.ResponseWriter }
+
+func (w roadResponse) WriteHeader(code int) {
+	switch code {
+	case http.StatusOK, http.StatusPartialContent, http.StatusNotModified:
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func staticFiles() http.Handler {
+	files := http.FileServer(filesOnly{http.Dir("static")})
+	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(path.Clean("/"+r.URL.Path), "/road/") {
+			w = roadResponse{w}
+		}
+		files.ServeHTTP(w, r)
+	}))
 }
