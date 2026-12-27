@@ -209,6 +209,8 @@ make build
 
 `make check-js` checks every top-level JavaScript file in `static/` with Node. The deferred `dashboard.js` installs the save queue before loading the bundled htmx script. `drive-form.js` handles the steppers, exact minutes and pending edits. `road.js` animates successful saves and previews drafts using the server-rendered route and `data-road`. The previous town scripts, Three.js and older assets remain available during the rollout.
 
+New dashboard tabs send `X-PermitPal-Dashboard: road` on htmx requests. A tab opened before the switch has no header and receives the previous town fragments after a save, so other drafts stay in place. During the switch, an older replica that receives a road request asks the driver to retry before making any change. The header only selects markup. It never identifies a driver or replaces the save guards.
+
 CI runs `save-feedback`, `cumulative-limit`, `instruments`, `minutes`, `road`, `image-budget`, `crossing`, `keyboard` and `fallback` in Chromium against memory and Postgres. Postgres also runs `original-checklist` for the 13-skill tracker. To run all 19 subtests locally with Node 24–26, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database and run the following from the repository root.
 
 ```bash

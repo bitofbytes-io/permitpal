@@ -75,6 +75,10 @@ templ quickEntry(d model.Dashboard, savedMessage string) {
 			<p class={ "last-entry",templ.KV("stale",d.LastDrive.Stale) }>{ lastEntry(d.LastDrive) }</p>
 		</div>
 	</form>
+	@driveTimeDialog()
+}
+
+templ driveTimeDialog() {
 	<dialog id="drive-time" aria-labelledby="drive-time-title">
 		<form method="dialog" novalidate>
 			<h2 id="drive-time-title">Driving time</h2>

@@ -17,7 +17,7 @@ templ DashboardPage(dashboard model.Dashboard) {
 			<script src="/static/road.js" defer></script>
 			<script src="/static/drive-form.js" defer></script>
 		}
-		<body class="dashboard">
+		<body class="dashboard" hx-headers='{"X-PermitPal-Dashboard":"road"}'>
 			@windshield(roadData(dashboard))
 			<header class="top">
 				<a class="home" href="#today">@brand()</a>
