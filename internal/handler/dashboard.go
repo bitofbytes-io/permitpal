@@ -45,6 +45,12 @@ func localDay(now time.Time) time.Time {
 // Dashboard controls are single-valued. Never substitute query parameters
 // for a missing field or guess which of two submitted values was intended.
 func readDashboardForm(w http.ResponseWriter, r *http.Request, driver model.Driver) bool {
+	// During the next start-first rollout, a road tab can reach this town
+	// replica. Reject before writing so the tab keeps its draft for retry.
+	if r.Header.Get("HX-Request") == "true" && r.Header.Get("X-PermitPal-Dashboard") == "road" {
+		http.Error(w, "PermitPal is updating. Your edit has not been saved. Try again in a moment.", http.StatusBadRequest)
+		return false
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Unable to read form", http.StatusBadRequest)
 		return false
