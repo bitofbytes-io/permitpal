@@ -276,7 +276,7 @@ cd design/on-the-road/render
 sh setup.sh
 # quick look, a few seconds each
 sh run.sh region=coast view=desk pad=240 scale=.6 spp=48 lit=10 out=coast_desk_10
-.venv/bin/python plates.py coast_desk
+.venv/bin/python plates.py --lamp 10 coast_desk
 
 # final, once per region
 sh run.sh region=city view=desk pad=240 scale=2 spp=200 states=lamps out=city_desk
