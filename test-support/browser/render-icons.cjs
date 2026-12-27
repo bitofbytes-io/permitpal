@@ -1,10 +1,11 @@
-// Run with the browser test dependencies installed. The header and favicon
-// share one SVG. Rasterize it for platforms that require fixed-size icons.
-const { chromium } = require("playwright");
+// Usage: node render-icons.cjs [icons directory]. Rasterizes favicon.svg for
+// platforms that need fixed-size icons. pinned-tab.svg is drawn by hand,
+// because Safari needs one flat shape and the tile uses gradients.
+const { chromium } = require(process.env.PERMITPAL_PLAYWRIGHT_MODULE || "playwright");
 const { readFileSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 
-const icons = path.resolve(__dirname, "../../static/icons");
+const icons = path.resolve(process.argv[2] || path.join(__dirname, "../../static/icons"));
 const save = (file, data) => writeFileSync(path.join(icons, file), data);
 
 async function render(page) {
@@ -36,20 +37,11 @@ async function render(page) {
   save("../assets/permitpal-logo-mark.png", await png(256));
   for (const size of [192, 512]) save(`icon-${size}.png`, await png(size));
 
-  // The OS supplies the mask. Keep the road inside the central safe circle.
-  await mark.locator("rect").evaluate(rect => rect.removeAttribute("rx"));
-  await mark.locator("path").evaluate(road => road.setAttribute("transform", "translate(18 18) scale(.82) translate(-18 -18)"));
+  // The OS supplies the mask. The scene bleeds to every edge and the bend of
+  // the road stays inside the maskable safe circle, so only square the tile.
+  await page.locator("#tile").evaluate(tile => tile.removeAttribute("rx"));
   save("apple-touch-icon.png", await png(180));
   save("icon-maskable-512.png", await png(512));
-
-  await mark.locator("rect").evaluate(rect => rect.remove());
-  const mask = await mark.evaluate(svg => {
-    const road = svg.querySelector("path");
-    road.removeAttribute("transform");
-    road.setAttribute("fill", "black");
-    return svg.outerHTML;
-  });
-  save("pinned-tab.svg", mask.replace(/\n +\n/g, "\n") + "\n");
 }
 
 (async () => {

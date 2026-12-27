@@ -5,10 +5,14 @@ templ LoginPage(errorMessage, username string) {
 	<html lang="en" class="login-page">
 		@pageHead("PermitPal")
 		<body class="login-body">
+			<picture class="login-view">
+				<source media="(max-width: 599.98px)" srcset="/static/road/v1/signin-phone.webp"/>
+				<img src="/static/road/v1/signin-desk.webp" alt="" fetchpriority="high"/>
+			</picture>
 			<main class="login-shell">
 				<section class="login-panel" aria-label="Sign in">
 					@brand()
-					<p class="tagline">Your permit pal—less yelling, more tracking.</p>
+					<p class="tagline">Log your drives and track your progress.</p>
 					<form class="login-form" method="post" action="/login">
 						if errorMessage != "" {
 							<p class="form-error" role="alert">{ errorMessage }</p>

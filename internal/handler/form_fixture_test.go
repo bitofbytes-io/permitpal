@@ -42,6 +42,7 @@ func newFormFixture(t *testing.T, backend string, now time.Time, loc *time.Locat
 	router.Post("/save/profile", handler.UpdateProfile)
 	router.Post("/save/drive", handler.AddDrive)
 	router.Post("/requirements/{key}", handler.UpdateRequirement)
+	router.Post("/save/requirements/{key}", handler.UpdateRequirement)
 	return f
 }
 
@@ -60,6 +61,7 @@ func (f *formFixture) submit(t *testing.T, path string, form url.Values) *httpte
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 	req.Header.Set("HX-Request", "true")
+	req.Header.Set("X-PermitPal-Dashboard", "road")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return f.serve(req)
 }

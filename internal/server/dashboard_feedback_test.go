@@ -28,9 +28,12 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 		check func(*testing.T, model.Tracker)
 	}{
 		{name: "save-feedback", check: checkSavedFeedback},
-		{name: "instruments", check: checkDrive},
+		{name: "instruments", check: checkDriveAtWeeklyLimit},
 		{name: "minutes", check: checkMinutes},
-		{name: "town", check: checkUnrated},
+		{name: "road", check: checkUnrated},
+		{name: "image-budget", setup: seedCity, check: checkCity},
+		{name: "crossing", setup: seedCity, check: checkCity},
+		{name: "keyboard", check: checkDrive},
 		{name: "fallback", check: checkDrive},
 		{name: "cumulative-limit", setup: seedLastWeekHours, check: checkCumulativeHours},
 	}
@@ -61,7 +64,7 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 		}
 		after := runDashboardScenario(t, app, "original-checklist", "caleb")
 		if !reflect.DeepEqual(before, after) {
-			t.Fatal("opening the town or selecting a car changed the original tracker")
+			t.Fatal("opening the checklist changed the original tracker")
 		}
 	})
 }
@@ -149,6 +152,19 @@ func checkDrive(t *testing.T, tracker model.Tracker) {
 	}
 }
 
+func checkDriveAtWeeklyLimit(t *testing.T, tracker model.Tracker) {
+	p := tracker.Profile
+	want := [][2]int{{90, 30}, {120, 60}, {600, 60}, {660, 120}}
+	if p.TotalHours != 11 || p.NightHours != 2 || len(p.HourEntries) != len(want) {
+		t.Fatalf("expected two quick entries, a correction and a night drive, got %+v", p)
+	}
+	for i, entry := range p.HourEntries {
+		if entry.TotalMinutes != want[i][0] || entry.NightMinutes != want[i][1] {
+			t.Errorf("entry %d = %+v, want total and night minutes %v", i, entry, want[i])
+		}
+	}
+}
+
 func checkUnrated(t *testing.T, tracker model.Tracker) {
 	t.Helper()
 	for _, skill := range tracker.Requirements {
@@ -165,5 +181,26 @@ func checkMinutes(t *testing.T, tracker model.Tracker) {
 	p := tracker.Profile
 	if p.TotalHours != model.Hours(63) || p.NightHours != model.Hours(18) || len(p.HourEntries) != 2 {
 		t.Fatalf("minute entries changed: %+v", p)
+	}
+}
+
+// A half-lit seventh lamp needs two frames. Pick a point with no idle preload.
+func seedCity(t *testing.T, app *Server) {
+	now := time.Now().In(app.cfg.Location)
+	driver, err := app.store.EnsureDriver(t.Context(), "aiden", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 4; i++ {
+		_, err = app.store.UpdateProfile(t.Context(), driver.ID, model.ProfileChange{TotalHours: float64(i * 9), NightHours: 6.5}, now.AddDate(0, 0, (i-5)*7))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+func checkCity(t *testing.T, tracker model.Tracker) {
+	credit := model.CreditHours(tracker.Profile)
+	if credit.TotalHours != 36 || credit.NightHours != 6.5 {
+		t.Fatalf("credit changed: %+v", credit)
 	}
 }

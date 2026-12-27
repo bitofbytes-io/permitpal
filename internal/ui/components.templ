@@ -6,13 +6,15 @@ templ pageHead(title string) {
 		<meta charset="utf-8"/>
 		<meta name="viewport" content="width=device-width, initial-scale=1"/>
 		<title>{ title }</title>
-		<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"/>
-		<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml" sizes="any"/>
-		<link rel="mask-icon" href="/static/icons/pinned-tab.svg" color="#ff5b21"/>
-		<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=2" sizes="180x180"/>
+		<link rel="icon" href="/favicon.ico?v=4" sizes="16x16 32x32 48x48"/>
+		<link rel="icon" href="/static/icons/favicon.svg?v=4" type="image/svg+xml" sizes="any"/>
+		<link rel="mask-icon" href="/static/icons/pinned-tab.svg?v=4" color="#38dc91"/>
+		<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=4" sizes="180x180"/>
 		<link rel="manifest" href="/static/site.webmanifest"/>
-		<meta name="theme-color" content="#171819"/>
+		<meta name="theme-color" content="#070b14"/>
 		<link rel="stylesheet" href="/static/styles.css"/>
+		<link rel="stylesheet" href="/static/road.css"/>
+		<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@600;700&amp;family=Overpass:wght@600;700&amp;display=swap"/>
 		{ children... }
 		@UmamiScript()
 	</head>

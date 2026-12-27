@@ -240,7 +240,7 @@
 		});
 	});
 	// Opening a skill never discards another row's draft. Remember expanded
-	// rows across htmx replacements independently from the selected car.
+	// rows across htmx replacements independently of one another.
 	// data-expanded survives htmx restoring the server's class list at settle.
 	const expanded = new Set();
 	function reveal(id) {
@@ -261,17 +261,17 @@
 			const link = event.target.closest(".skill-link");
 			if (!link) return;
 			const row = link.closest(".checklist-row");
-			reveal(row.id);
-			if (location.hash === "#" + row.id) {
-				document.dispatchEvent(new Event("permitpal:replay"));
-			} else {
-				location.hash = row.id;
+			if (expanded.delete(row.id)) {
+				row.removeAttribute("data-expanded");
+				link.setAttribute("aria-expanded", "false");
+				return;
 			}
+			reveal(row.id);
+			if (location.hash !== "#" + row.id) location.hash = row.id;
 		});
 		window.addEventListener("hashchange", followHash);
-		document.addEventListener("permitpal:selection", followHash);
 		followHash();
-		// Scroll restoration can reset the nested panel after fragment navigation.
+		// Restore a bookmarked skill after the browser restores scroll position.
 		const initialHash = location.hash;
 		window.addEventListener("pageshow", () => {
 			if (initialHash.startsWith("#requirement-") && location.hash === initialHash) {
@@ -299,6 +299,10 @@
 		if (!inChecklist && !fromRow) {
 			return;
 		}
+		if (target?.matches(".checklist-row:not(.skill-row--good)") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+			document.getElementById(target.id)?.querySelector(".rating-good i")?.animate(
+				[{ transform: "scale(0.2)" }, { transform: "scale(1)" }], 300);
+		}
 		for (const id of expanded) {
 			const row = document.getElementById(id);
 			row?.setAttribute("data-expanded", "");
@@ -313,7 +317,6 @@
 
 // Keep links usable as ordinary bookmarks, including without JavaScript.
 (function () {
-	const panel = document.getElementById("panel");
 	const links = document.querySelectorAll(".top nav a");
 	if (!links.length) return;
 	document.addEventListener("click", event => {
@@ -330,14 +333,14 @@
 	});
 
 	function updateLocation() {
-		const wide = panel && window.innerWidth >= 900;
-		const offset = document.querySelector(".top").getBoundingClientRect().bottom + 60;
+		const offset = window.innerWidth < 600 ? 48 : document.querySelector(".top").offsetHeight + 72;
 		let current = links[0];
 		for (const link of links) {
 			const section = document.querySelector(link.hash);
 			if (section && section.getBoundingClientRect().top <= offset) current = link;
 		}
-		const scroller = wide ? panel : document.scrollingElement;
+		document.querySelector(".top").classList.toggle("scrolled", scrollY > 8);
+		const scroller = document.scrollingElement;
 		if (scroller.clientHeight + scroller.scrollTop >= scroller.scrollHeight - 2) {
 			current = links[links.length - 1];
 		}
@@ -346,7 +349,6 @@
 			else link.removeAttribute("aria-current");
 		}
 	}
-	panel?.addEventListener("scroll", updateLocation, { passive: true });
 	window.addEventListener("scroll", updateLocation, { passive: true });
 	window.addEventListener("resize", updateLocation);
 	document.addEventListener("htmx:afterSettle", updateLocation);

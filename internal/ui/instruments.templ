@@ -13,24 +13,27 @@ templ driveIcon(night bool) {
 			<path d="M21 14.2A9.3 9.3 0 1 1 9.8 3a8.3 8.3 0 0 0 11.2 11.2Z"></path>
 			<path d="M17.5 3v5M15 5.5h5"></path>
 		} else {
-			<circle cx="12" cy="12" r="9.5"></circle>
-			<circle cx="12" cy="12" r="2.5"></circle>
-			<path d="M2.7 10.5 9.5 12m5 0 6.8-1.5M12 14.5v7"></path>
+			<circle cx="12" cy="12" r="4.5"></circle>
+			<path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"></path>
 		}
 	</svg>
 }
 
-templ stepper(label, name string, night bool) {
+templ stepper(label, name, value string, night bool) {
 	<div class="step-row">
 		<span>
 			@driveIcon(night)
-			{ label }
+			if night {
+				Night
+			} else {
+				Day
+			}
 		</span>
 		<div class="step">
 			<button type="button" data-step="-30" aria-label={ "Decrease " + label }>
 				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg>
 			</button>
-			<input type="text" pattern={ model.RecordedHoursPattern } title="Enter H:MM or decimal hours" aria-label={ label + " hours" } name={ name } value="0"/>
+			<input type="text" pattern={ model.RecordedHoursPattern } title="Enter H:MM or decimal hours" aria-label={ label + " hours" } name={ name } value={ value }/>
 			<button type="button" class="time-value" data-period={ label } aria-haspopup="dialog" aria-controls="drive-time"><span aria-live="polite">0 h</span></button>
 			<button type="button" data-step="30" aria-label={ "Increase " + label }>
 				<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>
@@ -52,33 +55,30 @@ templ quickEntry(d model.Dashboard, savedMessage string) {
 	<form id="drive-form" class="quick" method="post" action="/save/drive" hx-post="/save/drive" hx-target="#progress-panel" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt={ progressControls } data-used={ model.FormatHours(used) } data-cap={ strconv.Itoa(model.WeeklyHourCap) } data-limit={ strconv.Itoa(model.MaxRecordedHours) }>
 		<input type="hidden" name="form_driver" value={ d.Driver.Username }/>
 		@hourBaseline(d.Profile, FormState{})
-		if savedMessage != "" {
-			<p class="save-feedback" role="status">{ savedMessage }</p>
-		}
+		<h2>Log a drive</h2>
 		<noscript><p>Enter hours and minutes (0:45) or decimal hours (1.5).</p></noscript>
 		<div class="quick-controls">
-			@stepper("Daytime", "add_day", false)
-			@stepper("Night", "add_night", true)
+			{{ day := "0" }}
+			if savedMessage == "" && d.Profile.TotalHours <= model.MaxRecordedHours-1 {
+				{{ day = "1" }}
+			}
+			@stepper("Daytime", "add_day", day, false)
+			@stepper("Night", "add_night", "0", true)
 		</div>
-		<div>
-			<p class="preview" aria-live="polite">Up to { fmt.Sprint(model.WeeklyHourCap) } hours count each week.</p>
+		<button type="submit" class="primary"><span>Add hours</span></button>
+		<div class="drive-note">
+			if savedMessage != "" {
+				<p class="save-feedback" role="status">{ savedMessage }</p>
+			}
 			<p class="form-error" role="alert" hidden></p>
-			<button type="submit" class="primary"><span>Add hours</span></button>
-			<a class="edit-link" href="#progress-form">Edit current totals</a>
-		</div>
-		<div>
-			<div class="week-usage">
-				<span>This week</span>
-				<b>{ driveDuration(used) } / { fmt.Sprint(model.WeeklyHourCap) } h</b>
-			</div>
-			<div class="ticks" aria-hidden="true">
-				for range model.WeeklyHourCap {
-					<i></i>
-				}
-			</div>
-			<p class={ "last-entry", templ.KV("stale", d.LastDrive.Stale) }>{ lastEntry(d.LastDrive) }</p>
+			<p class="preview" aria-live="polite">Up to { fmt.Sprint(model.WeeklyHourCap) } hours count each week.</p>
+			<p class={ "last-entry",templ.KV("stale",d.LastDrive.Stale) }>{ lastEntry(d.LastDrive) }</p>
 		</div>
 	</form>
+	@driveTimeDialog()
+}
+
+templ driveTimeDialog() {
 	<dialog id="drive-time" aria-labelledby="drive-time-title">
 		<form method="dialog" novalidate>
 			<h2 id="drive-time-title">Driving time</h2>

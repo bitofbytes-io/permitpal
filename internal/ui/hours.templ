@@ -2,109 +2,78 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/drywaters/permitpal/internal/model"
 )
 
 templ ProgressPanel(dashboard model.Dashboard, savedMessage string) {
 	<section id="progress-panel" class="progress-panel" aria-label="Current progress">
+		{{ s := roadData(dashboard) }}
 		<div id="today">
-			<div class="drive-heading">
-				<h2>Add driving time</h2>
-				<details class="account">
-					<summary aria-label={ "Account for " + dashboard.Driver.DisplayName }>
-						<span class="avatar" aria-hidden="true">{ initial(dashboard.Driver.DisplayName) }</span>
-						<span class="driver">{ dashboard.Driver.DisplayName }</span>
-						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
-					</summary>
-					<div class="account-menu">
-						<p>Welcome back, { dashboard.Driver.DisplayName }!</p>
-						<a href="#progress-form">Edit totals and dates</a>
-						<form method="post" action="/logout">
-							<button type="submit">Logout</button>
-						</form>
-					</div>
-				</details>
+			<div class="glass">
+				@quickEntry(dashboard, savedMessage)
+				@routeMap(dashboard, s)
+				@odometer(dashboard, s)
+				<div class="usage">
+					@meter("This week", "week", 600-s.WeekLeft)
+					@meter("At night", "night", s.Night)
+					@appointmentSummary(dashboard.Appointment)
+				</div>
 			</div>
-			@quickEntry(dashboard, savedMessage)
 			@MilestoneBanner(dashboard.Celebrations)
-			@PracticeFocus(dashboard, false)
-			<div class="summary-strip">
-				@practiceSummary(dashboard, false)
-				@ReadyEstimateSign(dashboard, false)
-				@appointmentSummary(dashboard.Appointment)
-			</div>
 		</div>
 		<section class="chapter" id="hours" aria-labelledby="hours-heading">
 			<div class="section-heading">
 				<h2 id="hours-heading">Driving hours</h2>
-				<a href="#today">
-					Add driving time
-					@arrow()
-				</a>
+				<div class="figure"><strong>{ shortTime(s.Credited) }</strong> credited</div>
 			</div>
-			<div class="hours-grid">
-				<div>
-					<h3>Current totals and dates</h3>
-					<p class="recorded">
-						<span role="group" aria-label={ model.FormatHours(dashboard.Profile.TotalHours) + " total hours" }>{ driveDuration(dashboard.Profile.TotalHours) } recorded</span>,
-						<span role="group" aria-label={ model.FormatHours(dashboard.Profile.NightHours) + " night hours" }>{ driveDuration(dashboard.Profile.NightHours) } at night</span>
-					</p>
-					@ProgressForm(dashboard.Profile, FormState{Username: dashboard.Driver.Username})
-				</div>
-				<div class="hour-credit" aria-label="Weekly credited hours">
-					<h3>Weekly credit</h3>
-					<p>Weekly credited hours: { model.FormatHours(dashboard.HourCredit.TotalHours) } total, including { model.FormatHours(dashboard.HourCredit.NightHours) } night.</p>
-					<p>Up to 10 total hours per Monday–Sunday entry week; night hours count within that limit.</p>
-					if dashboard.HourCredit.UndatedTotal > 0 {
-						<p>Includes { model.FormatHours(dashboard.HourCredit.UndatedTotal) } undated opening hours ({ model.FormatHours(dashboard.HourCredit.UndatedNight) } night). Their weekly credit cannot be verified.</p>
-					}
-					@WeekCreditChart(dashboard.WeekChart)
-				</div>
+			if dashboard.Profile.TotalHours > dashboard.HourCredit.TotalHours {
+				<p class="excess">{ shortTime(model.Minutes(dashboard.Profile.TotalHours)) } recorded. { shortTime(model.Minutes(dashboard.Profile.TotalHours)-s.Credited) } went over the weekly limit.</p>
+			}
+			@ReadyEstimateSign(dashboard, false)
+			<div class="hour-credit" aria-label="Weekly credited hours">
+				<h3>Weekly credit</h3>
+				<p>Weekly credited hours: { model.FormatHours(dashboard.HourCredit.TotalHours) } total, including { model.FormatHours(dashboard.HourCredit.NightHours) } night.</p>
+				<p>Up to 10 total hours per Monday–Sunday entry week; night hours count within that limit.</p>
+				if dashboard.HourCredit.UndatedTotal > 0 {
+					<p>Includes { model.FormatHours(dashboard.HourCredit.UndatedTotal) } undated opening hours ({ model.FormatHours(dashboard.HourCredit.UndatedNight) } night). Their weekly credit cannot be verified.</p>
+				}
+				@WeekCreditChart(dashboard.WeekChart)
 			</div>
-			@LastDriveNudge(dashboard.LastDrive)
 			@MilestoneBadges(dashboard.Milestones)
+			@LastDriveNudge(dashboard.LastDrive)
+			<section class="corrections">
+				<h2>Current totals and dates</h2>
+				<p class="recorded">
+					<span role="group" aria-label={ model.FormatHours(dashboard.Profile.TotalHours) + " total hours" }>{ driveDuration(dashboard.Profile.TotalHours) } recorded</span>,
+					<span role="group" aria-label={ model.FormatHours(dashboard.Profile.NightHours) + " night hours" }>{ driveDuration(dashboard.Profile.NightHours) } at night</span>
+				</p>
+				@ProgressForm(dashboard.Profile, FormState{Username: dashboard.Driver.Username})
+			</section>
 		</section>
 	</section>
 }
 
-templ practiceSummary(d model.Dashboard, outOfBand bool) {
-	<a
-		id="practice-next"
-		href="#skills"
-		if outOfBand {
-			hx-swap-oob="outerHTML"
-		}
-	>
-		<span class="eyebrow">All skills</span>
-		<strong>
-			{ masteredCount(d.Requirements) } mastered
-			@arrow()
-		</strong>
-	</a>
-}
-
 templ appointmentSummary(appt model.RoadTestAppointment) {
-	<a href="#road-test">
-		<span class="eyebrow">Road test</span>
-		<strong>
+	<a class="appointment-link" href="#road-test">
+		<span>
 			if appt.Date != nil {
-				{ appt.Date.Format("January 2, 2006") }
+				{ "Road test, " + appt.Date.Format("January 2") }
 			} else {
-				Set a date
+				Road test
 			}
-			@arrow()
-		</strong>
+		</span>
 		if appt.Date == nil {
-			<span>Check requirements</span>
+			<strong>Set a date</strong>
 		} else if appt.Passed {
-			<span>Date has passed</span>
+			<strong>Date has passed</strong>
 		} else if len(appt.Warnings) > 0 {
-			<span class="warning">Review appointment warnings</span>
+			<strong class="warning">Warnings</strong>
 		} else if appt.DaysLeft == 0 {
-			<span>Today</span>
+			<strong>Today</strong>
 		} else {
-			<span>{ fmt.Sprint(appt.DaysLeft) } { daysWord(appt.DaysLeft) } away</span>
+			<strong>{ fmt.Sprint(appt.DaysLeft) } { daysWord(appt.DaysLeft) }</strong>
 		}
 	</a>
 }
@@ -155,6 +124,7 @@ templ MilestoneBadges(milestones []model.Milestone) {
 		<ul class="milestone-list">
 			for _, milestone := range milestones {
 				<li class={ milestoneClass(milestone) }>
+					<svg viewBox="0 0 60 60" aria-hidden="true">@shield(strings.TrimPrefix(strings.TrimPrefix(milestone.Key, "total-"), "night-"))</svg>
 					<span class="milestone-label">{ milestone.Label }</span>
 					if !milestone.Reached {
 						<span class="milestone-date">Not yet</span>
@@ -166,46 +136,38 @@ templ MilestoneBadges(milestones []model.Milestone) {
 				</li>
 			}
 		</ul>
-		<p class="milestone-note">Dated by the save that crossed each line, not the actual drive date.</p>
+		<p class="milestone-note">Based on recorded hours. Dated by the save that crossed each line, not the actual drive date.</p>
 	</section>
 }
 
 templ ReadyEstimateSign(dashboard model.Dashboard, outOfBand bool) {
-	<a
+	<div
 		id="ready-estimate"
-		href="#hours"
 		if outOfBand {
 			hx-swap-oob="outerHTML"
 		}
 	>
-		<span class="eyebrow">Estimated ready</span>
 		if date := dashboard.ReadyEstimate.Date; date != nil {
-			<strong>
-				<span class="sr-only">{ estimateLabel(dashboard.ReadyEstimate.WaitingOn) }</span>
-				{ date.Format("January 2, 2006") }
-				@arrow()
-			</strong>
-			<span class="estimate-note">{ estimateNote(dashboard.ReadyEstimate.WaitingOn) }</span>
+			<p>{ estimateLabel(dashboard.ReadyEstimate.WaitingOn) } <strong>{ date.Format("January 2, 2006") }.</strong></p>
+			<span class="estimate-note">{ estimateNote(dashboard.ReadyEstimate.WaitingOn) }.</span>
 		} else {
-			<strong>
-				if dashboard.Readiness.Ready {
-					Goals met
-				} else {
-					Pending
-				}
-				@arrow()
-			</strong>
+			if dashboard.Readiness.Ready {
+				<strong>Goals met</strong>
+			} else {
+				<strong>Ready estimate</strong>
+			}
 			<span>{ estimateHint(dashboard) }</span>
 		}
-	</a>
+	</div>
 }
 
 // ProfileUpdate answers a progress save: the refreshed panel, the readiness
 // card (credited hours changed), and the countdown, which follows the permit
 // issue date.
 templ ProfileUpdate(dashboard model.Dashboard) {
-	@TownState(dashboard, true)
-	@townHeadline(dashboard, true)
+	{{ s := roadData(dashboard) }}
+	@RoadState(s, true)
+	@roadHead(s, true)
 	@ProgressPanel(dashboard, "Progress saved")
 	@RoadTestReadinessCard(dashboard, true)
 	@WhatsLeft(dashboard, true)

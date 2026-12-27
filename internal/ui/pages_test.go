@@ -248,7 +248,7 @@ func TestProfileUpdateRefreshesCountdown(t *testing.T) {
 	if !strings.Contains(body, `id="progress-panel"`) || !strings.Contains(body, "Progress saved") {
 		t.Errorf("update missing saved progress panel: %s", body)
 	}
-	assertSwaps(t, body, "whats-left", "road-test-readiness")
+	assertSwaps(t, body, "road-state", "road-head", "whats-left", "road-test-readiness")
 }
 
 func assertSwaps(t *testing.T, body string, ids ...string) {
@@ -278,7 +278,7 @@ func TestRequirementUpdateRefreshesReadyEstimate(t *testing.T) {
 			Readiness:     model.RoadTestReadiness{Ready: tt.ready},
 		}
 		body := renderComponent(t, RequirementUpdate(req, dashboard))
-		assertSwaps(t, body, "ready-estimate", "practice-focus", "road-test-readiness")
+		assertSwaps(t, body, "mastered-count", "ready-estimate", "practice-focus", "road-test-readiness")
 		if !strings.Contains(body, tt.want) || strings.Contains(body, tt.omit) || strings.Contains(body, ">Ready<") != tt.ready {
 			t.Errorf("%s save showed inconsistent readiness: %s", tt.rating, body)
 		}

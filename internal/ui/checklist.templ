@@ -24,7 +24,7 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 		hx-disabled-elt={ "#requirement-" + req.Key + " button, #requirement-" + req.Key + " input" }
 	>
 		<input type="hidden" name="form_driver" value={ form.Username }/>
-		<button class="skill-link" type="button">
+		<button class="skill-link" type="button" id={ "toggle-" + req.Key }>
 			@skillSummary(req)
 		</button>
 		<div class="row-number">{ fmt.Sprintf("%d", req.SortOrder) }</div>
@@ -37,18 +37,20 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
              even while a previous dashboard script is still being served. -->
 			<button class="clear-rating" type="submit" name="clear_rating" value="true" hx-post={ savePath } hx-include="closest form" hx-vals='{"clear_rating":"true"}' aria-label={ "Clear rating for " + req.Title }>Clear rating</button>
 		</div>
-		<label class="status-cell status-cell--bad">
-			<span>Bad</span>
-			<input type="radio" name="rating" value="bad" checked?={ req.Rating == model.RatingBad }/>
-		</label>
-		<label class="status-cell status-cell--fair">
-			<span>Fair</span>
-			<input type="radio" name="rating" value="fair" checked?={ req.Rating == model.RatingFair }/>
-		</label>
-		<label class="status-cell status-cell--good">
-			<span>Good</span>
-			<input type="radio" name="rating" value="good" checked?={ req.Rating == model.RatingGood }/>
-		</label>
+		<div class="rating-control" role="group" aria-label="Rating">
+			<label class="status-cell status-cell--bad">
+				<span>Bad</span>
+				<input type="radio" name="rating" value="bad" checked?={ req.Rating == model.RatingBad }/>
+			</label>
+			<label class="status-cell status-cell--fair">
+				<span>Fair</span>
+				<input type="radio" name="rating" value="fair" checked?={ req.Rating == model.RatingFair }/>
+			</label>
+			<label class="status-cell status-cell--good">
+				<span>Good</span>
+				<input type="radio" name="rating" value="good" checked?={ req.Rating == model.RatingGood }/>
+			</label>
+		</div>
 		if status := masteredStatus(req); status != "" && form.Draft == nil {
 			<label class="date-field mastered-status">
 				<span class="mastered-status-text" aria-hidden="true">{ status }</span>
@@ -64,23 +66,44 @@ templ RequirementRow(req model.Requirement, savedMessage string, form FormState)
 			<span class="field-caption">Notes</span>
 			<input name="notes" disabled?={ form.omitted("notes") } value={ form.value("notes", req.Notes) }/>
 		</label>
-		<button class="row-save" type="submit" aria-label={ "Update " + req.Title }>
+		<button class="row-save" type="submit" id={ "update-" + req.Key }>
 			if savedMessage != "" {
 				<span class="row-save-feedback" role="status">{ savedMessage }</span>
 			} else {
 				<span>Save skill</span>
 			}
+			<span class="sr-only">· Update { req.Title }</span>
 		</button>
 		<p class="form-error" role="alert" hidden></p>
 	</form>
 }
 
 templ RequirementUpdate(req model.Requirement, dashboard model.Dashboard) {
-	@TownState(dashboard, true)
-	@townHeadline(dashboard, true)
+	@skillCount(dashboard, true)
 	@RequirementRow(req, "Saved", FormState{Username: dashboard.Driver.Username})
 	@PracticeFocus(dashboard, true)
-	@practiceSummary(dashboard, true)
 	@RoadTestReadinessCard(dashboard, true)
 	@ReadyEstimateSign(dashboard, true)
+}
+
+templ skillCount(d model.Dashboard, swap bool) {
+	<div
+		id="mastered-count"
+		class="figure"
+		if swap {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		<strong>{ masteredCount(d.Requirements) }</strong> mastered
+	</div>
+}
+
+templ skillSummary(req model.Requirement) {
+	<strong>{ req.Title }</strong>
+	<span class={ "rating", "rating-" + string(req.Rating) }>
+		<i aria-hidden="true"></i>{ ratingText(req.Rating) }
+	</span>
+	if req.RatedOn != nil {
+		<time datetime={ model.DateValue(req.RatedOn) }>{ req.RatedOn.Format("Jan 2") }</time>
+	}
 }

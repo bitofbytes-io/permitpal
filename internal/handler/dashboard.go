@@ -45,12 +45,6 @@ func localDay(now time.Time) time.Time {
 // Dashboard controls are single-valued. Never substitute query parameters
 // for a missing field or guess which of two submitted values was intended.
 func readDashboardForm(w http.ResponseWriter, r *http.Request, driver model.Driver) bool {
-	// During the next start-first rollout, a road tab can reach this town
-	// replica. Reject before writing so the tab keeps its draft for retry.
-	if r.Header.Get("HX-Request") == "true" && r.Header.Get("X-PermitPal-Dashboard") == "road" {
-		http.Error(w, "PermitPal is updating. Your edit has not been saved. Try again in a moment.", http.StatusBadRequest)
-		return false
-	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Unable to read form", http.StatusBadRequest)
 		return false
@@ -203,6 +197,10 @@ func (h *DashboardHandler) saveProfile(w http.ResponseWriter, r *http.Request, d
 	}
 	dashboard := model.NewDashboard(driver, saved.Profile, saved.Requirements, recordedAt)
 	dashboard.Celebrations = saved.Celebrations
+	if !roadDashboard(r) {
+		render(w, r, ui.TownProfileUpdate(dashboard))
+		return
+	}
 	render(w, r, ui.ProfileUpdate(dashboard))
 }
 
@@ -266,7 +264,18 @@ func (h *DashboardHandler) UpdateRequirement(w http.ResponseWriter, r *http.Requ
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	render(w, r, ui.RequirementUpdate(updated, model.NewDashboard(driver, tracker.Profile, tracker.Requirements, now)))
+	dashboard := model.NewDashboard(driver, tracker.Profile, tracker.Requirements, now)
+	if !roadDashboard(r) {
+		render(w, r, ui.TownRequirementUpdate(updated, dashboard))
+		return
+	}
+	render(w, r, ui.RequirementUpdate(updated, dashboard))
+}
+
+// Only select response markup after a successful htmx save. A tab opened
+// before the switch still owns the town panel and may contain other drafts.
+func roadDashboard(r *http.Request) bool {
+	return r.Header.Get("X-PermitPal-Dashboard") == "road"
 }
 
 // htmx displays a plain-text validation error in the existing form.

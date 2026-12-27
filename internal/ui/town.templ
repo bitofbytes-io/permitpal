@@ -39,15 +39,3 @@ templ townHeadline(d model.Dashboard, swap bool) {
 		</p>
 	</header>
 }
-
-templ skillSummary(req model.Requirement) {
-	<i aria-hidden="true" class={ "car-icon car-" + string(req.Rating) }></i>
-	{ req.Title }
-	<span>
-		if req.RatedOn != nil {
-			{ ratingText(req.Rating) + ", " + req.RatedOn.Format("Jan 2") }
-		} else {
-			{ ratingText(req.Rating) }
-		}
-	</span>
-}

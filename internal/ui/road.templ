@@ -1,0 +1,157 @@
+package ui
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/drywaters/permitpal/internal/model"
+)
+
+templ RoadState(s roadState, swap bool) {
+	<div
+		id="road-state"
+		hidden
+		data-road={ templ.JSONString(s) }
+		if swap {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		if swap {
+			<template class="destination">@landscape(s)</template>
+		}
+		if s.Next != "" {
+			<template class="upcoming">@roadPicture(s.Next, s.Lamps, 1)</template>
+		}
+	</div>
+}
+
+templ roadPicture(scene string, lamps int, opacity float64) {
+	<picture style={ templ.SafeCSS(fmt.Sprintf("opacity:%.5f", opacity)) }>
+		<source media="(max-width: 599.98px)" srcset={ frameURL(scene, "phone", lamps, "") }/>
+		<img alt="" fetchpriority="high" src={ frameURL(scene, "desk", lamps, "@1x") } srcset={ frameURL(scene, "desk", lamps, "@1x") + " 1x, " + frameURL(scene, "desk", lamps, "") + " 2x" }/>
+	</picture>
+}
+
+templ landscape(s roadState) {
+	<div class="landscape" role="img" aria-label={ sceneLabel(s) }>
+		@roadPicture(s.Scene, s.Lamps, 1)
+		if s.Partial > 0 {
+			@roadPicture(s.Scene, s.Lamps+1, s.Partial)
+		}
+	</div>
+}
+
+templ windshield(s roadState) {
+	@RoadState(s, false)
+	<div id="road" role="region" aria-label="US 64 journey" data-minutes={ strconv.Itoa(s.Minutes) } data-draft="0" data-scene={ s.Scene } data-lamps={ strconv.Itoa(s.Lamps) } data-ready="false">
+		<div class="scene">@landscape(s)</div>
+		@roadHead(s, false)
+	</div>
+}
+
+templ shield(number string) {
+	<path d="M30 2C26 6 20 7 14 4L6 12C9 18 8 22 5 28 1 38 8 48 18 50 24 51 28 54 30 58 32 54 36 51 42 50 52 48 59 38 55 28 52 22 51 18 54 12L46 4C40 7 34 6 30 2Z"></path>
+	<text x="30" y="39" text-anchor="middle">{ number }</text>
+}
+
+templ roadHead(s roadState, swap bool) {
+	{{ stops := model.NextStops(s.Minutes) }}
+	<div
+		id="road-head"
+		aria-live="polite"
+		if swap {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		if len(stops) > 0 {
+			<h1 class={ templ.KV("long", len(stops[0].Name) > 11) }>
+				{ stops[0].Name }
+				<br/>
+				<span>in { shortTime(model.RouteAway(stops[0], s.Minutes)) }</span>
+			</h1>
+		} else {
+			<h1 class="arrival">You reached<br/>Manteo</h1>
+		}
+		<section class="road-sign" aria-label="Distances on US 64 east">
+			<div class="east"><svg viewBox="0 0 60 60" aria-hidden="true">@shield("64")</svg>EAST</div>
+			for _, stop := range stops {
+				<div class="destination-row"><span>{ stop.Name }</span><span>{ shortTime(model.RouteAway(stop, s.Minutes)) }</span></div>
+			}
+			if len(stops) == 0 {
+				<div class="destination-row"><span>Manteo</span><span>60 h</span></div>
+				if s.Night < 600 {
+					<div class="destination-row">{ shortTime(600-s.Night) } of night left</div>
+				} else {
+					<div class="destination-row">Hours complete</div>
+				}
+			}
+		</section>
+	</div>
+}
+
+templ routeMap(d model.Dashboard, s roadState) {
+	<section class="trip-map" aria-label="Map">
+		<div class="map-heading"><h2>Murphy to Manteo</h2><span>{ shortTime(3600-s.Minutes) } to go</span></div>
+		<div class="terrain">
+			<svg viewBox="50 108 1370 564" role="img" aria-label={ "US 64 from Murphy to Manteo, " + shortTime(s.Minutes) + " of 60 h credited" }>
+				<defs>
+					<mask id="travel-mask" maskUnits="userSpaceOnUse" x="50" y="108" width="1370" height="564">
+						<use id="reveal" href="#highway" fill="none" stroke="white" stroke-width="48" stroke-linecap="round"></use>
+					</mask>
+					<radialGradient id="puck"><stop offset=".3" stop-color="white" stop-opacity=".55"></stop><stop offset="1" stop-color="white" stop-opacity="0"></stop></radialGradient>
+				</defs>
+				<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+					<g stroke="#060b16" stroke-width="15"><path id="highway" d={ fullPath }></path></g>
+					<use href="#highway" stroke="#b3c0d6" stroke-width="7"></use>
+					<path id="covered" d={ model.RoutePath(0, s.Minutes) }></path>
+					<path id="after-dark" d={ nightPath(d.HourCredit) }></path>
+					<path id="draft-route"></path>
+				</g>
+				for _, h := range []int{10, 30, 45, 60} {
+					<g transform={ position(h * 60) } data-hour={ strconv.Itoa(h) } class={ "route-shield", templ.KV("reached", s.Minutes >= 60*h) }>
+						<g transform="translate(-36 -96) scale(1.2)">@shield(strconv.Itoa(h))</g>
+					</g>
+				}
+				<g class="map-labels">
+					<text x="121" y="478">Murphy</text><text x="684" y="342" text-anchor="middle">Lexington</text>
+					<text x="1084" y="328" text-anchor="middle">Rocky Mount</text><text x="1333" y="334" text-anchor="end">Manteo</text>
+				</g>
+				<g id="car" transform={ position(s.Minutes) }>
+					<circle r="54" fill="url(#puck)"></circle>
+					<circle r="21" fill="white" stroke="#0a1020" stroke-width="5"></circle>
+					<path d="M-6 6 0-8 6 6 0 2.5Z" fill="#0a1020" transform="rotate(84) scale(1.5)"></path>
+				</g>
+			</svg>
+		</div>
+	</section>
+}
+
+templ odometer(d model.Dashboard, s roadState) {
+	<div class="mileage">
+		<div class="odometer" role="img" aria-label={ shortTime(s.Credited) + " credited of 60 h" }>
+			for i, n := range []int{s.Credited/60, s.Credited%60} {
+				<span class="digits">
+					for _, digit := range fmt.Sprintf("%02d", n) {
+						<b>{ string(digit) }</b>
+					}
+				</span>
+				if i == 0 {
+					h
+				} else {
+					m
+				}
+			}
+			<span class="goal">of 60<span> h</span></span>
+		</div>
+		if d.Profile.TotalHours > d.HourCredit.TotalHours {
+			<p>{ shortTime(model.Minutes(d.Profile.TotalHours)) } recorded</p>
+		}
+	</div>
+}
+
+templ meter(label, kind string, minutes int) {
+	<div class={ "credit-meter", kind }>
+		<div><span>{ label }</span><b>{ shortTime(minutes) } of 10 h</b></div>
+		<div class="rail" aria-hidden="true"><i></i><b style={ templ.SafeCSS(fmt.Sprintf("width:%.3f%%", float64(minutes)/6)) }></b></div>
+	</div>
+}

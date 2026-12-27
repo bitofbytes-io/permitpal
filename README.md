@@ -4,15 +4,17 @@ PermitPal is a self-hosted Go dashboard for tracking progress toward the North C
 
 ## Dashboard
 
-Each of the 60 houses represents one credited hour. A partial house shows part of an hour. Blue houses include at least half an hour of night driving. Each of the ten street lamps represents a credited night hour. The DMV sign counts down to the booked road test.
+**Today** follows US 64 from Murphy to Manteo. The car and four highway shields track credited hours. The sign lists the next towns and how much driving remains. Each credited night hour lights one street lamp, up to ten. The route stops at 60 hours and the odometer keeps counting.
 
-**Today** starts with one daytime hour selected. Use + and − for half-hour steps, or tap a daytime or night value to enter hours and minutes. **Set time** changes the draft. **Add** records the drive. The week bar and translucent houses preview the drive up to the remaining weekly credit. A successful save fills the houses and clears the entry. A failed save keeps the draft. Save any outstanding edits to totals and dates first. An adjusted quick entry survives that save.
+Start with the preset daytime hour. Use + and − for half-hour steps or select a time to enter exact minutes. **Set time** changes the draft. The route and bars preview the credit available this week. **Add** records the drive. A successful save clears the entry. A failed save keeps the draft. Save outstanding edits to totals and dates first. An adjusted quick entry survives that save.
 
-**Hours** shows recorded totals and weekly credit. Use it to correct totals, enter times such as `1:45` or `1.5`, update dates and review milestones. **Road test** shows appointment warnings and outstanding requirements. The account menu includes logout.
+**Hours** shows the ready estimate, weekly credit, recorded milestones and last entry. Use the totals and dates form for corrections. The account menu links to that form and includes logout.
 
-**Skills** has one car per maneuver. A white car waits until selected, then demonstrates the maneuver once. Red, amber and teal cars repeat the maneuver at the saved Bad, Fair and Good ratings. Choose a car or a checklist row to zoom in. On a phone, tap the car and then its Edit link to reach the form. Save the rating, date and notes together. Escape or Whole town returns to the overview. Drag sideways to rotate and use the wheel on desktop to zoom.
+**Skills** suggests up to three skills to practice. Open a row to save a rating, date and notes. Several rows can stay open together. **Recently mastered** lists Good ratings in sign-off order.
 
-The sky follows the device theme until you choose day or night. A drive with more night than day hours switches to night for the visit, and the reverse switches to day. Reduced motion keeps the cars still and applies updates immediately. The panel works without WebGL. With JavaScript disabled, enter drive amounts in the text fields and use the expanded checklist.
+**Road test** counts down to the appointment and flags dates that may be too early. Check the permit hold, other requirements and links to outstanding hours and skills here.
+
+With JavaScript disabled, type drive amounts in the text fields and use the expanded checklist. Reduced motion applies changes immediately. The page uses pre-rendered landscapes and works without WebGL.
 
 Quick entry (`/save/drive`) and the totals editor (`/save/profile`) submit the starting totals and the length of the hour journal. The store checks both under the same lock as the update. A validation retry keeps the original starting values. If a drive or correction has been saved in the meantime, reload to review it before saving. A quick add preserves the saved dates. If an older profile has more night than total hours, use the totals editor to correct it first. The original opening balance stays in the journal.
 
@@ -104,11 +106,13 @@ With htmx loaded, the save that crosses a milestone also shows a one-time banner
 
 ## Dark colour scheme
 
-`static/styles.css` follows the device setting through `prefers-color-scheme: dark`; there is no toggle and no configuration. Surface, text, rating and week-chart colours are custom properties in `:root`, with the dark values in the `@media (prefers-color-scheme: dark)` block. Add a token to both. A test fails when the dark block misses one the light palette defines. The speedometer and login splash stay dark in both schemes. The manifest uses one light grey launch background until the page loads.
+The windshield stays at dusk. `static/road.css` loads after `static/styles.css` and sets dark tokens on `.road` and `.login-page`. The manifest uses the same dark background. The old palette remains available during the rollout.
+
+Landscape and terrain WebPs in `static/road/v1/` are immutable for one year. Publish new art under a new version directory and deploy it before changing any URLs. The render scripts and scene coordinates are in `design/on-the-road/`. A phone loads the phone frame and a laptop selects a 1× or 2× frame. Partial lamps blend two frames. Within two hours of a change, the next landscape can preload while idle.
 
 ## Install to the home screen
 
-The sign-in page and browser tab share the road mark in `static/icons/favicon.svg`. After editing it, run `node test-support/browser/render-icons.cjs` with the browser test dependencies installed to refresh the multi-size ICO, Safari pinned tab, PNG logo and home-screen icons.
+The sign-in page and browser tab share the road mark in `static/icons/favicon.svg`. After editing it, run `node test-support/browser/render-icons.cjs` with the browser test dependencies installed to refresh the multi-size ICO, PNG logo and home-screen icons. The Safari pinned tab uses a separate hand-drawn SVG. Icon URLs use `?v=4`. An existing home-screen shortcut may need to be added again to show the new mark.
 
 Every page links a web app manifest (`static/site.webmanifest`), a theme color, and an `apple-touch-icon`, so Chrome offers to install PermitPal and iOS Safari uses the icon for "Add to Home Screen". The manifest and its 192, 512, and maskable 512 icons (`static/icons/`) are static files served by the existing `/static/` handler with no login, because browsers fetch the manifest without credentials. The `.webmanifest` extension is registered as `application/manifest+json` in the binary. No configuration is needed. Installation needs HTTPS, which production already uses; `http://localhost` also qualifies in development.
 
@@ -203,9 +207,11 @@ make build
 
 `make lint` regenerates templ output and runs golangci-lint (which also reports unformatted Go files through its `gofmt` formatter, without rewriting them) with the checks in `.golangci.yml` (staticcheck, errcheck, gosec, govet, errorlint, bodyclose, ineffassign, unused, gofmt), which is the single `go vet` path in CI. golangci-lint runs through `go run` at the version pinned as `GOLANGCI_LINT_VERSION` in the `Makefile`, so no global installation is needed and Renovate tracks that pin. Suppress a finding only with a `//nolint:gosec // reason` comment that explains why it is safe. Fix formatting in Go source files with `gofmt -w`.
 
-`make check-js` runs `node --check` over `static/*.js`, so a syntax error in the dashboard script fails CI; it needs only Node, which is preinstalled on the CI runner. The deferred `static/dashboard.js` installs the save queue before loading the bundled htmx script. The deferred `static/town-panel.js` handles quick entry and the sky preference. The optional `static/town.js` reads server-rendered `data-town` JSON at startup and after htmx settles. It loads Three.js 0.160.0 from `static/vendor/`, alongside its MIT license. The old `instruments.js` and gauge styles remain available for one release so pages from older replicas can load them during deployment.
+`make check-js` checks every top-level JavaScript file in `static/` with Node. The deferred `dashboard.js` installs the save queue before loading the bundled htmx script. `drive-form.js` handles the steppers, exact minutes and pending edits. `road.js` animates successful saves and previews drafts using the server-rendered route and `data-road`. The previous town scripts, Three.js and older assets remain available during the rollout.
 
-CI runs five dashboard scenarios (`save-feedback`, `cumulative-limit`, `instruments`, `town` and `fallback`) in Chromium against memory and Postgres. To run all ten subtests locally with Node 24–26, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database, then run from the repository root:
+New dashboard tabs send `X-PermitPal-Dashboard: road` on htmx requests. A tab opened before the switch has no header and receives the previous town fragments after a save, so other drafts stay in place. During the switch, an older replica that receives a road request asks the driver to retry before making any change. The header only selects markup. It never identifies a driver or replaces the save guards.
+
+CI runs `save-feedback`, `cumulative-limit`, `instruments`, `minutes`, `road`, `image-budget`, `crossing`, `keyboard` and `fallback` in Chromium against memory and Postgres. Postgres also runs `original-checklist` for the 13-skill tracker. To run all 19 subtests locally with Node 24–26, set `PERMITPAL_TEST_DATABASE_URL` to a disposable database and run the following from the repository root.
 
 ```bash
 make templ
