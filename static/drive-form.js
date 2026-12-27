@@ -162,4 +162,3 @@
 	document.addEventListener("htmx:afterSwap", setup);
 	document.documentElement.classList.add("has-instruments");
 })();
-
