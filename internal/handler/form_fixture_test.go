@@ -61,7 +61,6 @@ func (f *formFixture) submit(t *testing.T, path string, form url.Values) *httpte
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 	req.Header.Set("HX-Request", "true")
-	req.Header.Set("X-PermitPal-Dashboard", "road")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return f.serve(req)
 }
