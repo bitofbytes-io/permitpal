@@ -44,6 +44,21 @@ async function until(check) {
   }
 }
 
+async function assertDuskPalette(page) {
+  for (const colorScheme of ["dark", "light"]) {
+    await page.emulateMedia({ colorScheme });
+    const palette = await page.evaluate(() => {
+      const { backgroundColor, color, colorScheme } = getComputedStyle(document.documentElement);
+      return { backgroundColor, color, colorScheme };
+    });
+    assert.deepEqual(palette, {
+      backgroundColor: "rgb(7, 11, 20)",
+      color: "rgb(238, 243, 251)",
+      colorScheme: "dark",
+    }, `Dusk palette on ${page.url()} with a ${colorScheme} system theme`);
+  }
+}
+
 async function captureScreenshots(page, suffix = "") {
   const dir = process.env.PERMITPAL_BROWSER_SCREENSHOT_DIR;
   const prefix = dir + "/" + new URL(baseURL).port + suffix;
@@ -80,6 +95,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
     });
 
     await page.goto(baseURL + "/login");
+    if (scenario === "cumulative-limit") await assertDuskPalette(page);
     const username = page.getByLabel("Username");
     await username.fill(driver);
     // Simulate a focusable password-manager control inserted after Username.
@@ -403,6 +419,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
 
 
     if (scenario === "cumulative-limit") {
+      await assertDuskPalette(page);
       // The server fixture recorded 60 total/20 night last week. Only 10 of
       // each was credited; this week's new hours must remain recordable.
       const credit = panel.getByLabel("Weekly credited hours");
@@ -491,6 +508,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       await page.locator("#night_hours").fill("61.5");
       await nativeSave("/save/profile", () => progress.locator("button").click(), 400);
       assert.deepEqual(await alerts(page), ["Night hours cannot be more than total hours"]);
+      await assertDuskPalette(page);
       assert.equal(await page.locator("#total_hours").inputValue(), "61.0");
       assert.equal(await page.locator("#night_hours").inputValue(), "61.5");
       assert.equal(await page.locator("#road_test_date").isDisabled(), true);
