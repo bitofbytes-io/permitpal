@@ -333,7 +333,7 @@ const statuses = (scope) => scope.getByRole("status").allInnerTexts();
       assert.deepEqual(problems, []);
       return;
     }
-    if (scenario === "instruments") {
+    if (scenario === "drive-preview") {
       const drive = page.locator("#drive-form");
       const button = name => drive.getByRole("button", { name });
       await waitRoad("ready", true);

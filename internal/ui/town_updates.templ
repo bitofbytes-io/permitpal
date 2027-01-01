@@ -7,9 +7,8 @@ import (
 	"github.com/drywaters/permitpal/internal/model"
 )
 
-// Temporary response fragments for tabs opened before the switch. Retire
-// with town.js after the compatibility window. Keep the old swap targets
-// so saves leave unrelated drafts, account controls and the map intact.
+// Keep the old swap targets for tabs opened before the switch so saves
+// leave unrelated drafts, account controls and the map intact.
 templ TownProfileUpdate(dashboard model.Dashboard) {
 	@TownState(dashboard, true)
 	@townHeadline(dashboard, true)

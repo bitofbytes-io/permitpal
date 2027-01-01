@@ -28,7 +28,7 @@ func TestDashboardSaveFeedbackInBrowser(t *testing.T) {
 		check func(*testing.T, model.Tracker)
 	}{
 		{name: "save-feedback", check: checkSavedFeedback},
-		{name: "instruments", check: checkDriveAtWeeklyLimit},
+		{name: "drive-preview", check: checkDriveAtWeeklyLimit},
 		{name: "minutes", check: checkMinutes},
 		{name: "road", check: checkUnrated},
 		{name: "image-budget", setup: seedCity, check: checkCity},
