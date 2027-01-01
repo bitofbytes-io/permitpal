@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -156,36 +155,19 @@ func TestWebAppManifestIsServedWithItsIcons(t *testing.T) {
 	}
 }
 
-func TestStylesheetDarkPaletteOverridesEverySchemeToken(t *testing.T) {
-	raw, err := os.ReadFile("../../static/styles.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	css := string(raw)
-	const darkMedia = "@media (prefers-color-scheme: dark) {"
-	light, dark, ok := strings.Cut(css, darkMedia)
-	if !ok {
-		t.Fatalf("styles.css has no %q block", darkMedia)
-	}
-	if !strings.Contains(css, "color-scheme: light dark;") {
-		t.Fatal("styles.css must declare color-scheme: light dark so native controls follow the palette")
-	}
-	// The block closes at the first rule at column zero after the media query's :root rule.
-	dark, _, _ = strings.Cut(dark, "\n}\n")
-	_, schemeTokens, ok := strings.Cut(light, "--page-top:")
-	if !ok {
-		t.Fatal("styles.css has no scheme token section starting at --page-top")
-	}
-	schemeTokens = "\n  --page-top:" + schemeTokens // restore the indentation the names regexp expects
-	names := regexp.MustCompile(`(?m)^\s+(--[a-z0-9-]+):`)
-	overridden := map[string]bool{}
-	for _, m := range names.FindAllStringSubmatch(dark, -1) {
-		overridden[m[1]] = true
-	}
-	for _, m := range names.FindAllStringSubmatch(schemeTokens, -1) {
-		if !overridden[m[1]] {
-			t.Errorf("dark palette does not override %s", m[1])
+func TestStylesheetUsesDuskPalette(t *testing.T) {
+	t.Chdir("../..")
+	ts := newTestServer(t)
+	defer ts.Close()
+	base := readBody(t, doGet(t, http.DefaultClient, ts.URL+"/static/styles.css"))
+	road := readBody(t, doGet(t, http.DefaultClient, ts.URL+"/static/road.css"))
+	for _, want := range []string{"color-scheme: dark;", "--page-top: #070b14;"} {
+		if !strings.Contains(road, want) {
+			t.Errorf("dusk palette is missing %q", want)
 		}
+	}
+	if strings.Contains(base+road, "prefers-color-scheme") {
+		t.Error("the dusk palette must stay the same across system color schemes")
 	}
 }
 

@@ -104,9 +104,9 @@ The progress panel shows a badge at 10, 30, 45 and 60 total hours and when night
 
 With htmx loaded, the save that crosses a milestone also shows a one-time banner. It is part of that save's response only and is not stored, so reloading the page or making another save clears it. Badges are computed from the existing hour journal: there is no migration and no configuration.
 
-## Dark colour scheme
+## Dusk palette
 
-The windshield stays at dusk. `static/road.css` loads after `static/styles.css` and sets dark tokens on `.road` and `.login-page`. The manifest uses the same dark background. The old palette remains available during the rollout.
+`static/road.css` loads after `static/styles.css` and sets the dusk palette on `.road` and `.login-page`. The dashboard, sign-in and save-error pages use dark controls regardless of the system colour scheme. The manifest matches the page background (`#070b14`).
 
 Landscape and terrain WebPs in `static/road/v1/` are immutable for one year. Publish new art under a new version directory and deploy it before changing any URLs. The render scripts and scene coordinates are in `design/on-the-road/`. A phone loads the phone frame and a laptop selects a 1× or 2× frame. Partial lamps blend two frames. Within two hours of a change, the next landscape can preload while idle.
 

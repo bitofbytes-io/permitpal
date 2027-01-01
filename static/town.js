@@ -692,9 +692,10 @@ function start(THREE) {
     ["three-point-turn", "turn-about"],
     ["driver-courtesy", "attention"],
   ]);
+  const readState = (node) => JSON.parse(node.getAttribute("data-town"));
   const initialState = document.getElementById("town-state");
   // A skill without a scene is still editable in the checklist.
-  const scenes = JSON.parse(initialState.dataset.town).skills
+  const scenes = readState(initialState).skills
     .map(({ key, title }) => ({ key, title, sceneKey: legacyScenes.get(key) ?? key }))
     .filter(({ sceneKey }) => Object.hasOwn(ACTS, sceneKey));
   const picks = [],
@@ -957,7 +958,7 @@ function start(THREE) {
     stateNode = next;
     titleObserver.disconnect();
     titleObserver.observe(document.getElementById("town-head"));
-    state = JSON.parse(next.dataset.town);
+    state = readState(next);
     houses.forEach((b, i) => {
       b.to = clamp((state.credited - i * 60) / 60);
       if (initial) b.now = b.to;
