@@ -1,4 +1,4 @@
-/* Dusk. Keep these tokens scoped so an earlier release can use styles.css. */
+/* Dusk palette for the dashboard, save errors and sign-in. */
 .road, .login-page {
   color-scheme: dark;
   --sans: Barlow, "Arial Narrow", sans-serif;
