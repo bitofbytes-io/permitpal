@@ -155,6 +155,8 @@ func TestWebAppManifestIsServedWithItsIcons(t *testing.T) {
 	}
 }
 
+// The cumulative-limit browser scenario also checks the computed palette on
+// sign-in, dashboard and save-error pages under both system color schemes.
 func TestStylesheetUsesDuskPalette(t *testing.T) {
 	t.Chdir("../..")
 	ts := newTestServer(t)
