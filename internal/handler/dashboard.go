@@ -197,10 +197,6 @@ func (h *DashboardHandler) saveProfile(w http.ResponseWriter, r *http.Request, d
 	}
 	dashboard := model.NewDashboard(driver, saved.Profile, saved.Requirements, recordedAt)
 	dashboard.Celebrations = saved.Celebrations
-	if !roadDashboard(r) {
-		render(w, r, ui.TownProfileUpdate(dashboard))
-		return
-	}
 	render(w, r, ui.ProfileUpdate(dashboard))
 }
 
@@ -265,17 +261,7 @@ func (h *DashboardHandler) UpdateRequirement(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	dashboard := model.NewDashboard(driver, tracker.Profile, tracker.Requirements, now)
-	if !roadDashboard(r) {
-		render(w, r, ui.TownRequirementUpdate(updated, dashboard))
-		return
-	}
 	render(w, r, ui.RequirementUpdate(updated, dashboard))
-}
-
-// Only select response markup after a successful htmx save. A tab opened
-// before the switch still owns the town panel and may contain other drafts.
-func roadDashboard(r *http.Request) bool {
-	return r.Header.Get("X-PermitPal-Dashboard") == "road"
 }
 
 // htmx displays a plain-text validation error in the existing form.
